@@ -1,6 +1,4 @@
 using System.Globalization;
-using Beesharp.Ai;
-using Beesharp.AiAdapters;
 using Beesharp.Api;
 using Beesharp.Services;
 using Beesharp.Services.Environments;
@@ -214,14 +212,10 @@ public sealed class BeesharpAppBuilder
         Services.AddSingleton<ILoggerProvider>(hostLoggerProvider);
         var savedToPath = storageOptions.ResolveProvider() == StorageOptions.Memory ? null : storageOptions.ResolveDuckDbPath();
 
+        Services.AddSingleton<RunQueryService>();
         if (options.IncludeAiAssistant)
         {
-            Services.AddSingleton<IPlanWorkspacePort, PlanWorkspaceAdapter>();
-            Services.AddSingleton<IRunPort, RunAdapter>();
-            Services.AddSingleton<IRunHistoryPort, RunHistoryAdapter>();
-            Services.AddSingleton<IEnvironmentPort, EnvironmentAdapter>();
-            Services.AddSingleton<IScriptPort, ScriptAdapter>();
-            Services.AddBeesharpAi(config);
+            Services.AddSingleton<AgentBridgeHub>();
         }
 
         var app = WebApplicationBuilder.Build();
@@ -256,7 +250,7 @@ public sealed class BeesharpAppBuilder
         app.MapRunQueryEndpoints();
         app.MapTracingEndpoints();
         if (options.IncludeAiAssistant)
-            app.MapBeesharpAi();
+            app.MapAgentBridgeEndpoints();
 
         // Unknown API routes are a real 404, not the client app.
         app.Map("/api/{**rest}", () => Results.NotFound());

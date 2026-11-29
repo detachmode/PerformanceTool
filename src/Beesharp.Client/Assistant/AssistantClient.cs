@@ -1,10 +1,10 @@
+using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
-using Beesharp.Ai.Contracts;
 
 namespace Beesharp.Client.Assistant;
 
-/// <summary>Raised when the server refuses or fails a chat message; the message is meant for the user.</summary>
+/// <summary>Raised when the server refuses or fails an agent bridge request; the message is meant for the user.</summary>
 public sealed class AssistantException(string message) : Exception(message);
 
 // Shapes of the run queries the cards use (GET /api/runs/{id}/summary and /bees). 0-based indexes, like the rest of /api/runs.
@@ -21,37 +21,112 @@ public sealed record AssistantBeeDto(int Sequence, int Entry, double StartedAt, 
 
 public sealed record AssistantBeePageDto(long Total, List<AssistantBeeDto> Items);
 
-/// <summary>Small HTTP client for <c>/api/assistant</c> (the contracts) and the run queries the cards re-query live data with (brain 0047, 0049).</summary>
+/// <summary>HTTP client for <c>/api/agent</c> (the harness bridge, brain 0076) and the read-only run queries used by <c>ViewCard</c>s (brain 0049).</summary>
 public sealed class AssistantClient(HttpClient http)
 {
     private static readonly JsonSerializerOptions JsonOpts = new(JsonSerializerDefaults.Web);
 
-    public async Task<AssistantStatusDto?> GetStatusAsync(CancellationToken ct = default)
+    public async Task<AgentSessionCreatedDto?> CreateSessionAsync(bool readOnly = false, CancellationToken ct = default)
     {
-        try { return await http.GetFromJsonAsync<AssistantStatusDto>("api/assistant/status", JsonOpts, ct); }
-        catch { return null; } // no server (GitHub Pages) or an old server: no assistant
-    }
-
-    public async Task<AssistantTurnDto> ChatAsync(string? sessionId, string message, CancellationToken ct = default)
-    {
-        HttpResponseMessage resp;
-        try { resp = await http.PostAsJsonAsync("api/assistant/chat", new AssistantChatRequest(sessionId, message), JsonOpts, ct); }
-        catch (HttpRequestException) { throw new AssistantException("The server could not be reached."); }
-        if (resp.IsSuccessStatusCode)
-            return await resp.Content.ReadFromJsonAsync<AssistantTurnDto>(JsonOpts, ct) ?? throw new AssistantException("The server sent an empty answer.");
-        var text = await resp.Content.ReadAsStringAsync(ct);
         try
         {
-            using var doc = JsonDocument.Parse(text);
-            if (doc.RootElement.TryGetProperty("error", out var e) && e.GetString() is { Length: > 0 } msg) throw new AssistantException(msg);
+            var resp = await http.PostAsJsonAsync("api/agent/sessions", new CreateAgentSessionRequest(ReadOnly: readOnly), JsonOpts, ct);
+            if (!resp.IsSuccessStatusCode) return null;
+            return await resp.Content.ReadFromJsonAsync<AgentSessionCreatedDto>(JsonOpts, ct);
         }
-        catch (JsonException) { }
-        throw new AssistantException($"The assistant answered with HTTP {(int)resp.StatusCode}.");
+        catch { return null; }
     }
 
-    public async Task DeleteSessionAsync(string sessionId)
+    public async Task<AgentSessionCreatedDto?> GetOrCreateLocalSessionAsync(CancellationToken ct = default)
     {
-        try { await http.DeleteAsync($"api/assistant/sessions/{Uri.EscapeDataString(sessionId)}"); }
+        try
+        {
+            var resp = await http.PostAsync("api/agent/sessions/local", null, ct);
+            if (!resp.IsSuccessStatusCode) return null;
+            return await resp.Content.ReadFromJsonAsync<AgentSessionCreatedDto>(JsonOpts, ct);
+        }
+        catch { return null; }
+    }
+
+    public async Task<AgentSessionStatusDto?> GetSessionStatusAsync(string sessionId, string token, CancellationToken ct = default)
+    {
+        try
+        {
+            using var req = Authorized(HttpMethod.Get, $"api/agent/sessions/{Uri.EscapeDataString(sessionId)}/status", token);
+            var resp = await http.SendAsync(req, ct);
+            if (!resp.IsSuccessStatusCode) return null;
+            return await resp.Content.ReadFromJsonAsync<AgentSessionStatusDto>(JsonOpts, ct);
+        }
+        catch { return null; }
+    }
+
+    public async Task<IReadOnlyList<AgentTranscriptEntryDto>?> GetHistoryAsync(string sessionId, string token, CancellationToken ct = default)
+    {
+        try
+        {
+            using var req = Authorized(HttpMethod.Get, $"api/agent/sessions/{Uri.EscapeDataString(sessionId)}/history", token);
+            var resp = await http.SendAsync(req, ct);
+            if (!resp.IsSuccessStatusCode) return null;
+            return await resp.Content.ReadFromJsonAsync<List<AgentTranscriptEntryDto>>(JsonOpts, ct);
+        }
+        catch { return null; }
+    }
+
+    public async Task<AgentUserMessageResponse> SendMessageAsync(string sessionId, string token, AgentUserMessageRequest body, CancellationToken ct = default)
+    {
+        HttpResponseMessage resp;
+        try
+        {
+            using var req = Authorized(HttpMethod.Post, $"api/agent/sessions/{Uri.EscapeDataString(sessionId)}/messages", token, body);
+            resp = await http.SendAsync(req, ct);
+        }
+        catch (HttpRequestException) { throw new AssistantException("The server could not be reached."); }
+
+        if (resp.IsSuccessStatusCode)
+            return await resp.Content.ReadFromJsonAsync<AgentUserMessageResponse>(JsonOpts, ct)
+                ?? throw new AssistantException("The server sent an empty answer.");
+        throw new AssistantException(await ReadErrorAsync(resp, ct));
+    }
+
+    public async Task<AgentCancelResponse?> CancelTurnAsync(string sessionId, string token, string? turnId = null, CancellationToken ct = default)
+    {
+        try
+        {
+            using var req = Authorized(HttpMethod.Post, $"api/agent/sessions/{Uri.EscapeDataString(sessionId)}/cancel", token, new AgentCancelRequest(turnId));
+            var resp = await http.SendAsync(req, ct);
+            if (!resp.IsSuccessStatusCode) return null;
+            return await resp.Content.ReadFromJsonAsync<AgentCancelResponse>(JsonOpts, ct);
+        }
+        catch { return null; }
+    }
+
+    public async Task AckUiCommandAsync(string sessionId, string token, AgentUiAckRequest ack, CancellationToken ct = default)
+    {
+        try
+        {
+            using var req = Authorized(HttpMethod.Post, $"api/agent/sessions/{Uri.EscapeDataString(sessionId)}/ui/ack", token, ack);
+            await http.SendAsync(req, ct);
+        }
+        catch { }
+    }
+
+    public async Task ReportScreenAsync(string sessionId, string token, AgentUiContextDto screen, CancellationToken ct = default)
+    {
+        try
+        {
+            using var req = Authorized(HttpMethod.Post, $"api/agent/sessions/{Uri.EscapeDataString(sessionId)}/screen", token, new AgentScreenReportRequest(screen));
+            await http.SendAsync(req, ct);
+        }
+        catch { }
+    }
+
+    public async Task DeleteSessionAsync(string sessionId, string token)
+    {
+        try
+        {
+            using var req = Authorized(HttpMethod.Delete, $"api/agent/sessions/{Uri.EscapeDataString(sessionId)}", token);
+            await http.SendAsync(req);
+        }
         catch { }
     }
 
@@ -83,7 +158,7 @@ public sealed class AssistantClient(HttpClient http)
         catch { return null; }
     }
 
-    /// <summary>One page of the log lines of a run with the same filters as the Logs popup (0-based entry and bee).</summary>
+    /// <summary>One page of the log lines of a run with the same filters as the Logs page (0-based entry and bee).</summary>
     public async Task<LogPageResult?> GetLogsAsync(string runId, ViewQueryDto q, int offset, int limit, CancellationToken ct = default)
     {
         var parts = new List<string> { $"offset={offset}", $"limit={limit}" };
@@ -95,5 +170,25 @@ public sealed class AssistantClient(HttpClient http)
         if (!string.IsNullOrWhiteSpace(q.Search)) parts.Add($"search={Uri.EscapeDataString(q.Search)}");
         try { return await http.GetFromJsonAsync<LogPageResult>($"api/runs/{Uri.EscapeDataString(runId)}/logs?{string.Join('&', parts)}", JsonOpts, ct); }
         catch { return null; }
+    }
+
+    private static HttpRequestMessage Authorized(HttpMethod method, string url, string token, object? body = null)
+    {
+        var req = new HttpRequestMessage(method, url);
+        req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        if (body is not null) req.Content = JsonContent.Create(body, options: JsonOpts);
+        return req;
+    }
+
+    private static async Task<string> ReadErrorAsync(HttpResponseMessage resp, CancellationToken ct)
+    {
+        var text = await resp.Content.ReadAsStringAsync(ct);
+        try
+        {
+            using var doc = JsonDocument.Parse(text);
+            if (doc.RootElement.TryGetProperty("error", out var e) && e.GetString() is { Length: > 0 } msg) return msg;
+        }
+        catch (JsonException) { }
+        return $"The agent bridge answered with HTTP {(int)resp.StatusCode}.";
     }
 }

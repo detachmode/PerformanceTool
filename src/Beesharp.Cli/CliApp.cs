@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
+using Beesharp.Cli.Agent;
 using Beesharp.Cli.Runs;
 using Beesharp.Services;
 using Beesharp.Services.Scenarios;
@@ -51,11 +52,17 @@ public static class CliApp
             case CliCommand.RunsSubcommandHelp:
                 output.WriteLine(parsed.HelpText ?? RunsArguments.RunsUsage);
                 return ExitCodes.Ok;
+            case CliCommand.AgentHelp:
+            case CliCommand.AgentSubcommandHelp:
+                output.WriteLine(parsed.HelpText ?? AgentArguments.AgentUsage);
+                return ExitCodes.Ok;
             case CliCommand.Invalid:
                 error.WriteLine($"beesharp: {parsed.Error}");
                 error.WriteLine(args.Length > 0 && string.Equals(args[0], "runs", StringComparison.OrdinalIgnoreCase)
                     ? "Run \"beesharp runs --help\" for usage."
-                    : "Run \"beesharp --help\" for usage.");
+                    : args.Length > 0 && string.Equals(args[0], "agent", StringComparison.OrdinalIgnoreCase)
+                        ? "Run \"beesharp agent --help\" for usage."
+                        : "Run \"beesharp --help\" for usage.");
                 return ExitCodes.CouldNotRun;
         }
 
@@ -65,6 +72,12 @@ public static class CliApp
                 or CliCommand.RunsLogs or CliCommand.RunsBee or CliCommand.RunsCompare or CliCommand.RunsTimeline or CliCommand.RunsTrace or CliCommand.RunsHotspots)
             {
                 return await RunsCommandHandler.ExecuteAsync(parsed, output, httpHandler, getEnvironmentVariable, stop);
+            }
+
+            if (parsed.Command is CliCommand.AgentConnect or CliCommand.AgentWait or CliCommand.AgentEvents or CliCommand.AgentScreen
+                or CliCommand.AgentReply or CliCommand.AgentProgress or CliCommand.AgentNavigate or CliCommand.AgentHighlight or CliCommand.AgentDisconnect)
+            {
+                return await AgentCommandHandler.ExecuteAsync(parsed, output, error, httpHandler, getEnvironmentVariable, stop);
             }
 
             return await RunPresetAsync(parsed.Run!, output, error, stop, configureServices);

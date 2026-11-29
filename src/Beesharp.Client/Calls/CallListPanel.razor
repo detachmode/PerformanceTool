@@ -27,7 +27,7 @@
                             var displayTarget = !string.IsNullOrWhiteSpace(call.Url) ? call.Url : call.RawName;
                             var scLabel = call.Entry >= 0 && call.Entry < Snapshot.Labels.Count ? Snapshot.Labels[call.Entry] : "";
                         }
-                        <button type="button" class="cl-row @(active ? "on" : "")" role="listitem" aria-pressed="@Aria.Bool(active)" @onclick="() => OnSelect.InvokeAsync(call)">
+                        <button type="button" class="cl-row @(active ? "on" : "")" data-ui-target="@($"call:{CallKey.Of(call)}")" role="listitem" aria-pressed="@Aria.Bool(active)" @onclick="() => OnSelect.InvokeAsync(call)">
                             <span class="cl-status @(call.Error is not null ? "bad" : "")">@StatusText(call)</span>
                             <span class="cl-dur @cls tnum">@Format.Ms(call.DurationMs)</span>
                             <span class="cl-ratio tnum">@(call.Error is null && Format.OverTypical(ratio) ? Format.Times(ratio) : "—")</span>

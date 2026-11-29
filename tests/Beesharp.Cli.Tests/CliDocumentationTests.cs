@@ -11,6 +11,7 @@ public sealed partial class CliDocumentationTests
 {
     // Options every "runs" subcommand takes; the docs describe them once, above the subcommands.
     private static readonly string[] SharedRunsOptions = ["--url", "--json", "--help"];
+    private static readonly string[] SharedAgentOptions = ["--url", "--session", "--token", "--profile", "--json", "--help"];
 
     [GeneratedRegex(@"(?<![\w-])--[a-z][a-z-]*")] private static partial Regex LongOption();
     [GeneratedRegex(@"^\s{2}([a-z]+)\s", RegexOptions.Multiline)] private static partial Regex SubcommandLine();
@@ -90,6 +91,22 @@ public sealed partial class CliDocumentationTests
     public void Every_option_of_the_embedded_hosts_run_command_is_documented()
     {
         AssertDocumented(HeadlessArgumentParser.HostRunUsage, Section("## The embedded host's `run` command"), "embedded host run");
+    }
+
+    [Fact]
+    public async Task Every_agent_subcommand_and_option_is_documented()
+    {
+        var help = await HelpAsync("agent", "--help");
+        var block = help[help.IndexOf("Subcommands:", StringComparison.Ordinal)..];
+        block = block[..block.IndexOf("\n\n", StringComparison.Ordinal)];
+        var subs = SubcommandLine().Matches(block).Select(m => m.Groups[1].Value).ToList();
+        Assert.True(subs.Count >= 8, $"Expected agent help to list its subcommands, found [{string.Join(", ", subs)}].");
+        AssertDocumented(string.Join(' ', SharedAgentOptions), Section("## `beesharp agent`"), "beesharp agent", inTable: false);
+        foreach (var sub in subs)
+        {
+            Assert.True(Docs.Value.Contains($"### `beesharp agent {sub}`", StringComparison.Ordinal), $"docs/cli.md missing section for 'beesharp agent {sub}'.");
+            AssertDocumented(await HelpAsync("agent", sub, "--help"), Section($"### `beesharp agent {sub}`"), $"beesharp agent {sub}", SharedAgentOptions);
+        }
     }
 
     [Fact]

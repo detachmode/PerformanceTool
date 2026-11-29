@@ -31,6 +31,7 @@
 }
 
 <article class="pe-card @(Selected ? "selected" : "") @(InspectMode ? "pe-card-inspect" : "")"
+         data-ui-target="@($"scenario:{Index + 1}")"
          role="@(InspectMode ? "region" : "button")"
          tabindex="@(InspectMode ? null : 0)"
          aria-pressed="@(InspectMode ? null : Aria.Bool(Selected))"

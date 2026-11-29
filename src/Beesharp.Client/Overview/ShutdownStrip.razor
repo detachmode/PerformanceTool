@@ -5,7 +5,7 @@
 {
     var failed = Run.IsFailed;
     var showLogs = userOpen ?? (Run.IsRunning || failed);
-    <section class="preflight-view shutdown-strip @(failed ? "failed" : Run.IsRunning ? "running" : "done")" aria-label="Shutdown program">
+    <section class="preflight-view shutdown-strip @(failed ? "failed" : Run.IsRunning ? "running" : "done")" data-ui-target="shutdown" aria-label="Shutdown program">
         <div class="preflight-head">
             <span class="pf-badge @(failed ? "bad" : Run.IsRunning ? "run" : "ok")">@(failed ? "Shutdown failed" : Run.IsRunning ? "Shutting down…" : "Shutdown done")</span>
             <b class="mono">@Run.Name</b>

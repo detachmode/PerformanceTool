@@ -1,7 +1,5 @@
 <Solution>
   <Folder Name="/src/">
-    <Project Path="src/Beesharp.Ai.Contracts/Beesharp.Ai.Contracts.csproj" />
-    <Project Path="src/Beesharp.Ai/Beesharp.Ai.csproj" />
     <Project Path="src/Beesharp.Contracts/Beesharp.Contracts.csproj" />
     <Project Path="src/Beesharp.Storage/Beesharp.Storage.csproj" />
     <Project Path="src/Beesharp.Storage.DuckDb/Beesharp.Storage.DuckDb.csproj" />
@@ -27,7 +25,6 @@
     <Project Path="tests/Beesharp.TraceStore.Tests/Beesharp.TraceStore.Tests.csproj" />
     <Project Path="tests/Beesharp.Engine.Tests/Beesharp.Engine.Tests.csproj" />
     <Project Path="tests/Beesharp.Client.Tests/Beesharp.Client.Tests.csproj" />
-    <Project Path="tests/Beesharp.Ai.Tests/Beesharp.Ai.Tests.csproj" />
     <Project Path="tests/Beesharp.Cli.Tests/Beesharp.Cli.Tests.csproj" />
     <Project Path="tests/Beesharp.Tracing.E2E.Tests/Beesharp.Tracing.E2E.Tests.csproj" />
     <Project Path="tests/Beesharp.Tracing.E2E.AppHost/Beesharp.Tracing.E2E.AppHost.csproj" />

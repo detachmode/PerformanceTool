@@ -3,8 +3,6 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
-using Beesharp.Ai;
-using Beesharp.Ai.Contracts;
 using Beesharp.Services;
 using Beesharp.Services.Environments;
 using Beesharp.Services.Scenarios;
@@ -219,11 +217,9 @@ public sealed class HostApiEndpointsTests : IDisposable
             Assert.Equal(HttpStatusCode.NoContent, await StatusAsync(http.DeleteAsync("/api/scripts/mini-probe")));
             Assert.Equal(HttpStatusCode.NotFound, await StatusAsync(http.DeleteAsync("/api/scripts/mini-probe")));
 
-            // 4. Unconfigured AI assistant endpoints return Configured=false, 503 on chat, and 404 on unknown session delete.
-            var aiStatus = await http.GetFromJsonAsync<AssistantStatusDto>("/api/assistant/status", Json);
-            Assert.False(aiStatus!.Configured);
-            Assert.Equal(HttpStatusCode.ServiceUnavailable, await StatusAsync(http.PostAsJsonAsync("/api/assistant/chat", new AssistantChatRequest(null, "hi"), Json)));
-            Assert.Equal(HttpStatusCode.NotFound, await StatusAsync(http.DeleteAsync("/api/assistant/sessions/nope")));
+            // 4. Agent bridge endpoints require a valid session token and return 401 otherwise.
+            Assert.Equal(HttpStatusCode.Unauthorized, await StatusAsync(http.GetAsync("/api/agent/sessions/nope/status")));
+            Assert.Equal(HttpStatusCode.Unauthorized, await StatusAsync(http.DeleteAsync("/api/agent/sessions/nope")));
         }
         finally
         {
@@ -260,22 +256,22 @@ public sealed class HostApiEndpointsTests : IDisposable
             var runId = runManager.GetCurrent().RunId;
 
             // Summary endpoint (200 for real run, 404 for unknown run).
-            var summary = await http.GetFromJsonAsync<RunInfo>($"/api/runs/{runId}/summary", Json);
+            var summary = await http.GetFromJsonAsync<RunSummaryDto>($"/api/runs/{runId}/summary", Json);
             Assert.NotNull(summary);
             Assert.Equal(runId, summary!.RunId);
             Assert.Equal(2, summary.Entries.Count);
             Assert.Equal(HttpStatusCode.NotFound, await StatusAsync(http.GetAsync("/api/runs/does-not-exist/summary")));
 
             // Bees endpoint: outcome filter, explicit sequence lookup, invalid sequences (400), missing run (404).
-            var failedBees = await http.GetFromJsonAsync<BeePage>($"/api/runs/{runId}/bees?outcome=failed", Json);
+            var failedBees = await http.GetFromJsonAsync<RunBeePageDto>($"/api/runs/{runId}/bees?outcome=failed", Json);
             Assert.True(failedBees!.Total > 0);
             Assert.All(failedBees.Items, b => Assert.Equal("failed", b.Outcome));
 
-            var okBees = await http.GetFromJsonAsync<BeePage>($"/api/runs/{runId}/bees?outcome=ok", Json);
+            var okBees = await http.GetFromJsonAsync<RunBeePageDto>($"/api/runs/{runId}/bees?outcome=ok", Json);
             Assert.True(okBees!.Total > 0);
 
             var seq = failedBees.Items[0].Sequence;
-            var picked = await http.GetFromJsonAsync<BeePage>($"/api/runs/{runId}/bees?sequences={seq}", Json);
+            var picked = await http.GetFromJsonAsync<RunBeePageDto>($"/api/runs/{runId}/bees?sequences={seq}", Json);
             Assert.Single(picked!.Items);
             Assert.Equal(seq, picked.Items[0].Sequence);
 

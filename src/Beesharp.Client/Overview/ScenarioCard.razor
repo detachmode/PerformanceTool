@@ -36,6 +36,7 @@
 }
 
 <div class="card sc-card pe-surface @cls @(isActive ? "is-live" : "") @(Idle ? "is-idle" : "") @(Selected ? "selected" : "") @(Edited ? "edited" : "")"
+     data-ui-target="@($"scenario:{Index + 1}")"
      role="button" tabindex="0" aria-pressed="@(Selectable ? Aria.Bool(Selected) : null)"
      aria-label="@aria"
      @onclick="() => OnOpen.InvokeAsync(Index)"

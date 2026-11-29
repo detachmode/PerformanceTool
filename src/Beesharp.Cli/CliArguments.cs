@@ -1,3 +1,4 @@
+using Beesharp.Cli.Agent;
 using Beesharp.Cli.Runs;
 using Beesharp.Services;
 
@@ -59,6 +60,17 @@ public enum CliCommand
     RunsTimeline,
     RunsTrace,
     RunsHotspots,
+    AgentHelp,
+    AgentSubcommandHelp,
+    AgentConnect,
+    AgentWait,
+    AgentEvents,
+    AgentScreen,
+    AgentReply,
+    AgentProgress,
+    AgentNavigate,
+    AgentHighlight,
+    AgentDisconnect,
     Invalid,
 }
 
@@ -67,7 +79,8 @@ public sealed record ParsedArguments(
     RunOptions? Run = null,
     string? Error = null,
     RunsOptions? Runs = null,
-    string? HelpText = null);
+    string? HelpText = null,
+    AgentOptions? Agent = null);
 
 /// <summary>A tiny hand-written parser (Proposed, brain 0054 U3): delegates shared <c>run</c> option parsing to <see cref="HeadlessArgumentParser"/>.</summary>
 public static class CliArguments
@@ -78,9 +91,10 @@ public static class CliArguments
         Usage:
           beesharp run --preset <name or file> [--env <name>] [options]
           beesharp runs <subcommand> [options]
+          beesharp agent <subcommand> [options]
           beesharp --help
 
-        Run "beesharp run --help" or "beesharp runs --help" for subcommand options.
+        Run "beesharp run --help", "beesharp runs --help", or "beesharp agent --help" for subcommand options.
 
         Exit codes: 0 all bees succeeded (or inspection succeeded), 1 a bee failed (or was canceled), 2 invalid arguments or could not run, 3 "runs trace": the trace is not stored.
         """;
@@ -124,6 +138,7 @@ public static class CliArguments
         if (args.Count == 0) return new(CliCommand.Invalid, Error: "No command given.");
         if (HeadlessArgumentParser.IsHelpFlag(args[0]) || args[0] == "help") return new(CliCommand.Help);
         if (string.Equals(args[0], "runs", StringComparison.OrdinalIgnoreCase)) return RunsArguments.Parse(args);
+        if (string.Equals(args[0], "agent", StringComparison.OrdinalIgnoreCase)) return AgentArguments.Parse(args);
         if (args[0] != "run") return new(CliCommand.Invalid, Error: $"Unknown command '{args[0]}'.");
 
         var parsed = HeadlessArgumentParser.ParseRunOptions(args, startIndex: 1, allowRootAndStorage: true, requirePreset: true);

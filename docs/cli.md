@@ -15,6 +15,10 @@ This page is the reference for every command and option. `beesharp <command> --h
   [`list`](#beesharp-runs-list) · [`summary`](#beesharp-runs-summary) · [`errors`](#beesharp-runs-errors) ·
   [`calls`](#beesharp-runs-calls) · [`logs`](#beesharp-runs-logs) · [`bee`](#beesharp-runs-bee) ·
   [`compare`](#beesharp-runs-compare) · [`timeline`](#beesharp-runs-timeline) · [`hotspots`](#beesharp-runs-hotspots) · [`trace`](#beesharp-runs-trace)
+- [`beesharp agent`](#beesharp-agent--connect-an-ai-harness-to-a-live-browser-session)
+  [`connect`](#beesharp-agent-connect) · [`wait`](#beesharp-agent-wait) · [`events`](#beesharp-agent-events) ·
+  [`screen`](#beesharp-agent-screen) · [`reply`](#beesharp-agent-reply) · [`progress`](#beesharp-agent-progress) · [`navigate`](#beesharp-agent-navigate) ·
+  [`highlight`](#beesharp-agent-highlight) · [`disconnect`](#beesharp-agent-disconnect)
 - [Environment variables](#environment-variables)
 - [Exit codes](#exit-codes)
 - [The embedded host's `run` command](#the-embedded-hosts-run-command)
@@ -60,6 +64,16 @@ beesharp runs compare  <targetA> <targetB> [--url <url>] [--json]
 beesharp runs timeline <target> [--url <url>] [--bucket <seconds>] [--entry <n>] [--scenario <id>] [--json]
 beesharp runs hotspots <target> [--url <url>] [--endpoint <ep>] [--slow] [--limit <n>] [--json]
 beesharp runs trace    <target> <bee|traceId> [--url <url>] [--call <n>] [--max-spans <n>] [--json]
+
+beesharp agent connect    [<url>] [--session <id> --token <token>] [--label <name>] [--readonly] [--json]
+beesharp agent wait       [--timeout <seconds>] [--after <seq>] [--json]
+beesharp agent events     [--after <seq>] [--json]
+beesharp agent screen     [--json]
+beesharp agent reply      <text> [--turn <id>] [--card <spec>...] [--button <label>...] [--changed <area>...] [--partial] [--json]
+beesharp agent progress   <message> [--turn <id>] [--json]
+beesharp agent navigate   <url> [--turn <id>] [--json]
+beesharp agent highlight  <target> [--label <text>] [--duration <ms>] [--open] [--turn <id>] [--json]
+beesharp agent disconnect [--json]
 ```
 
 | Command | What it answers |
@@ -405,6 +419,97 @@ does not have it: services not instrumented, sampled out, or exporting elsewhere
 | 1 | At least one bee failed (canceled bees count as failed), the run was stopped with Ctrl+C, or the shutdown program failed. | — |
 | 2 | The run could not run: bad arguments, preset, environment or root folder not found, a script the preset needs does not compile, an unknown scenario / preflight / shutdown program or `{{placeholder}}`, the preflight failed, a bad tracing endpoint or protocol. | Invalid arguments, missing file, server connection or HTTP error, unsupported or corrupt bundle, run or bee not found. |
 | 3 | — | `runs trace` only: the trace is not stored with the run (not selected, not found in the trace store, no trace store configured); the message gives the likely reason. |
+
+## `beesharp agent` — connect an AI harness to a live browser session
+
+Connects any AI coding harness (Antigravity, VS Code, Claude Code, Codex, OpenCode, Cursor) to a running Beesharp server — locally or remotely — without plugins or MCP (brain 0076). Every session is isolated by a 256-bit bearer token so multiple users can share one Beesharp server.
+
+Shared options accepted by every `beesharp agent` subcommand:
+
+| Option | Meaning |
+|---|---|
+| `--url <server>` | Beesharp server URL (overrides `BEESHARP_URL` and saved profile). |
+| `--session <id>` | Agent session ID (overrides `BEESHARP_AGENT_SESSION` and saved profile). |
+| `--token <token>` | Session bearer token (overrides `BEESHARP_AGENT_TOKEN` and saved profile). |
+| `--profile <path>` | Path to the saved session profile (default `~/.beesharp/agent-session.json`). |
+| `--json` | Machine-readable JSON output. |
+| `-h, --help` | Print the help text. |
+
+### `beesharp agent connect`
+
+Pairs the CLI with a running Beesharp server (auto-pairs on `localhost`; on remote servers creates a token-scoped session or attaches to an existing browser session).
+
+| Option | Meaning |
+|---|---|
+| `--label <name>` | Display name shown in the browser (e.g. `Antigravity`, `VS Code`). |
+| `--readonly` | Request a read-only session (for shared servers). |
+
+### `beesharp agent wait`
+
+Long-polls for the next browser message, card action button click, or cancel event and prints it as JSON.
+
+| Option | Meaning |
+|---|---|
+| `--timeout <seconds>` | Total seconds to wait (`0` = wait indefinitely until an event arrives; default `0`). |
+| `--after <seq>` | Only return events after this sequence number (default: saved cursor). |
+
+### `beesharp agent events`
+
+Non-blocking read of pending browser events.
+
+| Option | Meaning |
+|---|---|
+| `--after <seq>` | Only return events after this sequence number (default: saved cursor). |
+
+### `beesharp agent screen`
+
+Returns the browser's current route, active run/selection, and visible `data-ui-target` domain IDs as JSON.
+
+### `beesharp agent reply`
+
+Sends a markdown reply, optional view cards, and clickable action buttons to the browser. Exits with code `1` if the user clicked Stop for `--turn`.
+
+| Option | Meaning |
+|---|---|
+| `--turn <id>` | Turn ID being answered (rejected if canceled by the user). |
+| `--card <spec>` | Repeatable card spec (`bee:<run>:<n>`, `bees:<run>[:outcome]`, `logs:<run>[:q]`, `calls:<run>[:endpoint]`, `run:<run>`, `timeline:<run>:<b1,b2,...>`). |
+| `--button <label>` | Repeatable clickable action button shown under the reply (`label` or `id=label`). |
+| `--changed <area>` | Repeatable area to refresh in the UI (`plan`, `presets`, `environments`, `scripts`, `preflights`, `run`). |
+| `--partial` | Keep the turn active instead of marking it complete. |
+
+### `beesharp agent progress`
+
+Updates the live working status line displayed next to the browser's thinking indicator (e.g. `Checking B67 trace…`).
+
+| Option | Meaning |
+|---|---|
+| `--turn <id>` | Turn ID (ignored if canceled). |
+
+### `beesharp agent navigate`
+
+Navigates the browser to a relative Beesharp page (or shows a jump chip when Follow agent is off).
+
+| Option | Meaning |
+|---|---|
+| `--run <id>` | Load this historical run in the browser before navigating. |
+| `--turn <id>` | Turn ID (ignored if canceled). |
+
+### `beesharp agent highlight`
+
+Spotlights a semantic `data-ui-target` domain entity (`scenario:<n>`, `step:<entry>:<n>`, `bee:<seq>`, `call:<callKey>`, `endpoint:<name>`, `preflight`, `shutdown`) and prints `{ found, page }`.
+
+| Option | Meaning |
+|---|---|
+| `--label <text>` | Optional short heading displayed on the highlight popover. |
+| `--body <text>` | Optional multi-line detail text inside the highlight popover (clamped with Show more). |
+| `--run <id>` | Load this historical run in the browser before highlighting. |
+| `--duration <ms>` | Spotlight duration in milliseconds (default `5000`). |
+| `--open` | Navigate to the target's owning page first if not currently visible. |
+| `--turn <id>` | Turn ID (ignored if canceled). |
+
+### `beesharp agent disconnect`
+
+Detaches the CLI from the browser session and clears the saved profile.
 
 ## The embedded host's `run` command
 

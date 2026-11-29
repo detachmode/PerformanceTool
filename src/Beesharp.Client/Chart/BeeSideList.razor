@@ -23,7 +23,7 @@
     [Parameter] public string? MemoryKey { get; set; }
     [Parameter] public string EmptyText { get; set; } = "No bees in this time frame.";
 
-    private RenderFragment Row(BeeRow a) => @<button class="bee-row @(SelectedSequence == a.Sequence ? "on" : "")" role="listitem" aria-pressed="@Aria.Bool(SelectedSequence == a.Sequence)" @onclick="() => OnSelect.InvokeAsync(a)">
+    private RenderFragment Row(BeeRow a) => @<button class="bee-row @(SelectedSequence == a.Sequence ? "on" : "")" data-ui-target="@($"bee:{a.Sequence + 1}")" role="listitem" aria-pressed="@Aria.Bool(SelectedSequence == a.Sequence)" @onclick="() => OnSelect.InvokeAsync(a)">
         <BeeChip Sequence="a.Sequence" State="a.State" Tint="a.Tint" />
         <span class="dur">@(a.IsRunning ? "active" : Format.Ms(a.DurationMs))</span>
         <span class="at">@Format.Time(a.StartedAt)</span>

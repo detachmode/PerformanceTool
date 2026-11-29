@@ -122,7 +122,7 @@
                 {
                     var item = ep;
                     var on = string.Equals(item.Endpoint, selectedEndpoint, StringComparison.OrdinalIgnoreCase);
-                    <button type="button" class="cl-ep @(on ? "on" : "")" role="listitem" aria-pressed="@Aria.Bool(on)" @onclick="() => SelectEndpoint(item.Endpoint)">
+                    <button type="button" class="cl-ep @(on ? "on" : "")" data-ui-target="@($"endpoint:{item.Endpoint}")" role="listitem" aria-pressed="@Aria.Bool(on)" @onclick="() => SelectEndpoint(item.Endpoint)">
                         <div class="cl-ep-head">
                             @if (!string.IsNullOrEmpty(item.Method))
                             {

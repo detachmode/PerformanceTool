@@ -17,7 +17,6 @@
   <ItemGroup>
     <ProjectReference Include="../../src/Beesharp.Core/Beesharp.Core.csproj" />
     <ProjectReference Include="../../src/Beesharp.Contracts/Beesharp.Contracts.csproj" />
-    <ProjectReference Include="../../src/Beesharp.Ai.Contracts/Beesharp.Ai.Contracts.csproj" />
     <ProjectReference Include="../../src/Beesharp.Client/Beesharp.Client.csproj" />
   </ItemGroup>
 
