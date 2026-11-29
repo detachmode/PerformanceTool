@@ -14,23 +14,28 @@ namespace Beesharp.Services.Storage;
 /// thousands of log rows/second), while serving fast indexed/columnar filtered queries and native
 /// Parquet / DuckDB / CSV / JSON run exports.
 /// </summary>
-public sealed class DuckDbRunStorage : IRunStorage
+public sealed partial class DuckDbRunStorage : IRunStorage
 {
     /// <summary>
     /// Current schema version recorded in the <c>schema_meta</c> table of the DuckDB database.
     /// </summary>
-    public const int CurrentSchemaVersion = 7;
+    public const int CurrentSchemaVersion = 8;
 
     private const int MaxBatchSize = 2000;
     private static readonly TimeSpan MaxBatchDelay = TimeSpan.FromMilliseconds(100);
     private static readonly JsonSerializerOptions JsonOpts = new(JsonSerializerDefaults.Web) { WriteIndented = true };
     private static readonly JsonSerializerOptions CompactJson = new(JsonSerializerDefaults.Web);
 
-    private readonly DuckDBConnection conn;
+    private DuckDBConnection conn;
     private readonly Lock dbLock = new();
     private readonly Channel<WriteOp> queue;
     private readonly CancellationTokenSource shutdown = new();
     private readonly Task writerTask;
+    private readonly DuckDbRetentionSettings retention;
+    private readonly ILogger? logger;
+    private string? activeRunId;
+    private int liveShedStage;
+    private long lastRetentionCheckTick;
     private long nextCallId;
     private long nextLogId;
 
@@ -57,14 +62,46 @@ public sealed class DuckDbRunStorage : IRunStorage
     /// </summary>
     /// <param name="dbPath">Path to the DuckDB database file.</param>
     public DuckDbRunStorage(string dbPath)
+        : this(dbPath, (long?)null, null)
+    {
+    }
+
+    /// <summary>
+    /// Opens or creates a DuckDB database at <paramref name="dbPath"/> with an optional maximum size limit (brain 0077),
+    /// runs crash recovery, startup retention cleanup, and optional physical compaction, then starts the background writer loop.
+    /// </summary>
+    /// <param name="dbPath">Path to the DuckDB database file.</param>
+    /// <param name="maxSizeBytes">Optional maximum database size in bytes (<see langword="null"/> or <c>&lt;= 0</c> = unlimited).</param>
+    /// <param name="logger">Optional logger for retention, shedding, and compaction diagnostics.</param>
+    public DuckDbRunStorage(string dbPath, long? maxSizeBytes, ILogger<DuckDbRunStorage>? logger = null)
+        : this(dbPath, new DuckDbRetentionSettings(MaxSizeBytes: maxSizeBytes is > 0 ? maxSizeBytes : null), logger)
+    {
+    }
+
+    internal DuckDbRunStorage(string dbPath, DuckDbRetentionSettings retention, ILogger? logger = null)
     {
         DatabasePath = dbPath;
+        this.retention = retention;
+        this.logger = logger;
         var dir = Path.GetDirectoryName(dbPath);
         if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+
+        RecoverStartupFiles();
 
         conn = new DuckDBConnection($"Data Source={dbPath}");
         conn.Open();
         InitializeSchema();
+
+        if (this.retention.MaxSizeBytes is > 0)
+        {
+            lock (dbLock)
+            {
+                EnforceRetentionLocked();
+                TryStartupCompactLocked();
+            }
+        }
+
+        lastRetentionCheckTick = Environment.TickCount64;
 
         queue = Channel.CreateUnbounded<WriteOp>(new UnboundedChannelOptions
         {
@@ -97,7 +134,16 @@ public sealed class DuckDbRunStorage : IRunStorage
                     state VARCHAR NOT NULL,
                     elapsed_seconds DOUBLE NOT NULL,
                     plan_json VARCHAR NOT NULL,
-                    error VARCHAR
+                    error VARCHAR,
+                    trimmed_flags INTEGER NOT NULL DEFAULT 0,
+                    pinned BOOLEAN NOT NULL DEFAULT FALSE
+                );
+                ALTER TABLE runs ADD COLUMN IF NOT EXISTS trimmed_flags INTEGER DEFAULT 0;
+                ALTER TABLE runs ADD COLUMN IF NOT EXISTS pinned BOOLEAN DEFAULT FALSE;
+
+                CREATE TABLE IF NOT EXISTS run_call_summaries (
+                    run_id VARCHAR PRIMARY KEY,
+                    json VARCHAR NOT NULL
                 );
 
                 CREATE TABLE IF NOT EXISTS run_runtime (
@@ -549,7 +595,22 @@ public sealed class DuckDbRunStorage : IRunStorage
                 if (batch.Count > 0)
                 {
                     lock (dbLock)
-                        WriteBatch(batch);
+                    {
+                        try
+                        {
+                            WriteBatch(batch);
+                        }
+                        catch (IOException ex)
+                        {
+                            HandleWriteIoExceptionLocked(ex);
+                        }
+                        MaybeRunPeriodicRetentionLocked();
+                    }
+                }
+                else if (retention.MaxSizeBytes is > 0 && activeRunId is not null)
+                {
+                    lock (dbLock)
+                        MaybeRunPeriodicRetentionLocked();
                 }
 
                 foreach (var f in flushes) f.TrySetResult();
@@ -573,11 +634,14 @@ public sealed class DuckDbRunStorage : IRunStorage
                 case StartRunOp s:
                     FlushBees(beesToAppend);
                     FlushHostLogs(hostLogsToAppend);
+                    activeRunId = s.RunId;
+                    liveShedStage = 0;
+                    lastRetentionCheckTick = Environment.TickCount64;
                     using (var cmd = conn.CreateCommand())
                     {
                         cmd.CommandText = """
-                            INSERT OR REPLACE INTO runs(run_id, started_utc, finished_utc, state, elapsed_seconds, plan_json, error)
-                            VALUES ($1, $2, NULL, 'Running', 0, $3, NULL);
+                            INSERT OR REPLACE INTO runs(run_id, started_utc, finished_utc, state, elapsed_seconds, plan_json, error, trimmed_flags, pinned)
+                            VALUES ($1, $2, NULL, 'Running', 0, $3, NULL, 0, FALSE);
                             """;
                         cmd.Parameters.Add(new DuckDBParameter(s.RunId));
                         cmd.Parameters.Add(new DuckDBParameter(s.StartedUtc.ToString("O")));
@@ -619,6 +683,13 @@ public sealed class DuckDbRunStorage : IRunStorage
                         cmd.Parameters.Add(new DuckDBParameter(f.RunId));
                         cmd.ExecuteNonQuery();
                     }
+                    if (string.Equals(activeRunId, f.RunId, StringComparison.Ordinal))
+                    {
+                        activeRunId = null;
+                        liveShedStage = 0;
+                    }
+                    if (retention.MaxSizeBytes is > 0)
+                        EnforceRetentionLocked();
                     break;
             }
         }
@@ -694,13 +765,16 @@ public sealed class DuckDbRunStorage : IRunStorage
             }
         }
 
-        var hasCalls = beesToAppend.Any(a => a.Result.Calls is { Count: > 0 });
+        var hasCalls = beesToAppend.Any(a => a.Result.Calls is { Count: > 0 } && GetShedStage(a.RunId) < 3);
         if (hasCalls)
         {
             using var callApp = conn.CreateAppender("calls");
             foreach (var a in beesToAppend)
             {
+                var stage = GetShedStage(a.RunId);
+                if (stage >= 3) continue;
                 if (a.Result.Calls is not { Count: > 0 } calls) continue;
+                var dropHeaders = stage >= 2;
                 for (var i = 0; i < calls.Count; i++)
                 {
                     var c = calls[i];
@@ -725,7 +799,7 @@ public sealed class DuckDbRunStorage : IRunStorage
                        .AppendValue(c.SlowThresholdMs)
                        .AppendValue(c.TtfbMs)
                        .AppendValue(c.ResponseReadMs)
-                       .AppendValue(c.Headers is { Count: > 0 } ? JsonSerializer.Serialize(c.Headers, JsonOpts) : null)
+                       .AppendValue(!dropHeaders && c.Headers is { Count: > 0 } ? JsonSerializer.Serialize(c.Headers, JsonOpts) : null)
                        .AppendValue(c.TraceId)
                        .AppendValue(c.SpanId)
                        .EndRow();
@@ -733,7 +807,7 @@ public sealed class DuckDbRunStorage : IRunStorage
             }
         }
 
-        var hasLogs = beesToAppend.Any(a => a.Result.Logs is { Count: > 0 });
+        var hasLogs = beesToAppend.Any(a => a.Result.Logs is { Count: > 0 } && ShouldPersistBeeLogs(a.RunId, a.BeeOutcome == 2, a.SlowCalls > 0));
         if (hasLogs)
         {
             using var logApp = conn.CreateAppender("logs");
@@ -743,6 +817,7 @@ public sealed class DuckDbRunStorage : IRunStorage
                 var beeName = $"B{a.Result.Sequence + 1}";
                 var isFailed = a.BeeOutcome == 2;
                 var isSlow = a.SlowCalls > 0;
+                if (!ShouldPersistBeeLogs(a.RunId, isFailed, isSlow)) continue;
                 for (var i = 0; i < logs.Count; i++)
                 {
                     var l = logs[i];
@@ -786,7 +861,8 @@ public sealed class DuckDbRunStorage : IRunStorage
                 SELECT r.run_id, r.started_utc, r.finished_utc, r.state, r.elapsed_seconds, r.error,
                        COALESCE((SELECT COUNT(*) FROM bees a WHERE a.run_id = r.run_id), 0) AS total_bees,
                        COALESCE((SELECT COUNT(*) FROM bees a WHERE a.run_id = r.run_id AND a.is_failed = TRUE), 0) AS failed_bees,
-                       COALESCE((SELECT COUNT(*) FROM logs l WHERE l.run_id = r.run_id), 0) AS total_logs
+                       COALESCE((SELECT COUNT(*) FROM logs l WHERE l.run_id = r.run_id), 0) AS total_logs,
+                       COALESCE(r.trimmed_flags, 0) AS trimmed_flags
                 FROM runs r
                 ORDER BY r.started_utc DESC
                 LIMIT $1;
@@ -806,7 +882,8 @@ public sealed class DuckDbRunStorage : IRunStorage
                     Convert.ToInt32(reader.GetValue(6)),
                     Convert.ToInt32(reader.GetValue(7)),
                     Convert.ToInt64(reader.GetValue(8)),
-                    reader.IsDBNull(5) ? null : reader.GetString(5)));
+                    reader.IsDBNull(5) ? null : reader.GetString(5),
+                    (RunTrimmedFlags)Convert.ToInt32(reader.GetValue(9))));
             }
             return Task.FromResult<IReadOnlyList<StoredRunSummary>>(list);
         }
@@ -828,12 +905,14 @@ public sealed class DuckDbRunStorage : IRunStorage
             LoadPlan plan;
             string? error;
             long totalLogs;
+            RunTrimmedFlags trimmedFlags;
 
             using (var rCmd = conn.CreateCommand())
             {
                 rCmd.CommandText = """
                     SELECT started_utc, state, elapsed_seconds, plan_json, error,
-                           COALESCE((SELECT COUNT(*) FROM logs l WHERE l.run_id = runs.run_id), 0)
+                           COALESCE((SELECT COUNT(*) FROM logs l WHERE l.run_id = runs.run_id), 0),
+                           COALESCE(trimmed_flags, 0)
                     FROM runs WHERE run_id = $1;
                     """;
                 rCmd.Parameters.Add(new DuckDBParameter(runId));
@@ -845,6 +924,7 @@ public sealed class DuckDbRunStorage : IRunStorage
                 plan = JsonSerializer.Deserialize<LoadPlan>(rr.GetString(3), JsonOpts) ?? new LoadPlan();
                 error = rr.IsDBNull(4) ? null : rr.GetString(4);
                 totalLogs = Convert.ToInt64(rr.GetValue(5));
+                trimmedFlags = (RunTrimmedFlags)Convert.ToInt32(rr.GetValue(6));
             }
 
             IReadOnlyList<IReadOnlyList<StepInfo>>? steps = null;
@@ -900,7 +980,7 @@ public sealed class DuckDbRunStorage : IRunStorage
                 }
             }
 
-            return Task.FromResult<StoredRunData?>(new StoredRunData(runId, startedUtc, state, elapsedSeconds, plan, bees, totalLogs, error, steps, preflight, shutdownProgram));
+            return Task.FromResult<StoredRunData?>(new StoredRunData(runId, startedUtc, state, elapsedSeconds, plan, bees, totalLogs, error, steps, preflight, shutdownProgram, trimmedFlags));
         }
     }
 
@@ -1227,17 +1307,29 @@ public sealed class DuckDbRunStorage : IRunStorage
         List<CallFact> facts;
         IReadOnlyList<IReadOnlyList<StepInfo>>? steps = null;
         LoadPlan? plan = null;
+        CallEndpointsResult? summaryFallback = null;
         lock (dbLock)
         {
             facts = LoadCallFacts(runId);
-            if (query.ByStep)
-                steps = LoadRunStepsLocked(runId);
-            if (!string.IsNullOrWhiteSpace(query.Scenario))
-                plan = LoadRunPlanLocked(runId);
+            if (facts.Count == 0)
+            {
+                summaryFallback = LoadCallSummaryLocked(runId);
+                if (summaryFallback is not null && !string.IsNullOrWhiteSpace(query.Scenario))
+                    plan = LoadRunPlanLocked(runId);
+            }
+            else
+            {
+                if (query.ByStep)
+                    steps = LoadRunStepsLocked(runId);
+                if (!string.IsNullOrWhiteSpace(query.Scenario))
+                    plan = LoadRunPlanLocked(runId);
+            }
         }
         var scenarioEntries = plan is not null && !string.IsNullOrWhiteSpace(query.Scenario)
             ? CallAnalytics.ResolveScenarioEntries(plan, query.Scenario)
             : null;
+        if (facts.Count == 0 && summaryFallback is not null)
+            return Task.FromResult(FilterCallSummarySnapshot(summaryFallback, query, scenarioEntries));
         return Task.FromResult(CallAnalytics.BuildEndpoints(
             facts,
             query.Entry,
@@ -1398,6 +1490,7 @@ public sealed class DuckDbRunStorage : IRunStorage
 
     private void SaveTracesLocked(string runId, IReadOnlyList<StoredTrace> traces)
     {
+        if (GetShedStage(runId) >= 2) return;
         {
             foreach (var trace in traces)
             {
@@ -1843,32 +1936,49 @@ public sealed class DuckDbRunStorage : IRunStorage
         if (ext is not (".zip" or ".duckdb" or ".json"))
             throw new InvalidOperationException("Unsupported file type. Please choose a .zip (Parquet bundle), .duckdb, or .json run export.");
 
+        StoredRunSummary imported;
         if (ext == ".json")
         {
             using var doc = await JsonDocument.ParseAsync(content, cancellationToken: ct);
-            return ImportJsonRun(doc.RootElement);
+            imported = ImportJsonRun(doc.RootElement);
         }
-
-        var tmpDir = Path.Combine(Path.GetTempPath(), $"perftool-imp-{Guid.NewGuid():N}");
-        Directory.CreateDirectory(tmpDir);
-        try
+        else
         {
-            var tmpFile = Path.Combine(tmpDir, "upload" + ext);
-            await using (var fs = File.Create(tmpFile))
-                await content.CopyToAsync(fs, ct);
-
-            if (ext == ".zip")
+            var tmpDir = Path.Combine(Path.GetTempPath(), $"perftool-imp-{Guid.NewGuid():N}");
+            Directory.CreateDirectory(tmpDir);
+            try
             {
-                ZipFile.ExtractToDirectory(tmpFile, tmpDir, overwriteFiles: true);
-                return ImportParquetDirectory(tmpDir);
-            }
+                var tmpFile = Path.Combine(tmpDir, "upload" + ext);
+                await using (var fs = File.Create(tmpFile))
+                    await content.CopyToAsync(fs, ct);
 
-            return ImportDuckDbFile(tmpFile);
+                imported = ext == ".zip"
+                    ? ImportParquetDirectory(ExtractZipTo(tmpFile, tmpDir))
+                    : ImportDuckDbFile(tmpFile);
+            }
+            finally
+            {
+                if (Directory.Exists(tmpDir)) Directory.Delete(tmpDir, true);
+            }
         }
-        finally
+
+        if (retention.MaxSizeBytes is > 0)
         {
-            if (Directory.Exists(tmpDir)) Directory.Delete(tmpDir, true);
+            lock (dbLock)
+            {
+                EnforceRetentionLocked();
+                if (RunExistsLocked(imported.RunId))
+                    imported = ReadRunSummary(imported.RunId);
+            }
         }
+
+        return imported;
+    }
+
+    private static string ExtractZipTo(string zipPath, string dir)
+    {
+        ZipFile.ExtractToDirectory(zipPath, dir, overwriteFiles: true);
+        return dir;
     }
 
     private StoredRunSummary ImportParquetDirectory(string dir)
@@ -2161,7 +2271,8 @@ public sealed class DuckDbRunStorage : IRunStorage
                    (SELECT COUNT(*) FROM bees b WHERE b.run_id = r.run_id),
                    (SELECT COUNT(*) FROM bees b WHERE b.run_id = r.run_id AND b.is_failed),
                    (SELECT COUNT(*) FROM logs l WHERE l.run_id = r.run_id),
-                   r.error
+                   r.error,
+                   COALESCE(r.trimmed_flags, 0)
             FROM runs r WHERE r.run_id = $1;
             """;
         cmd.Parameters.Add(new DuckDBParameter(targetRunId));
@@ -2176,10 +2287,13 @@ public sealed class DuckDbRunStorage : IRunStorage
             Convert.ToInt32(reader.GetValue(5)),
             Convert.ToInt32(reader.GetValue(6)),
             Convert.ToInt64(reader.GetValue(7)),
-            reader.IsDBNull(8) ? null : reader.GetString(8));
+            reader.IsDBNull(8) ? null : reader.GetString(8),
+            (RunTrimmedFlags)Convert.ToInt32(reader.GetValue(9)));
     }
 
     private static string EscapeSql(string value) => value.Replace("'", "''");
+
+    private int disposed;
 
     /// <summary>
     /// Completes the write channel, waits up to 5 seconds for pending batches to flush, cancels the writer loop, and disposes the DuckDB connection.
@@ -2187,6 +2301,7 @@ public sealed class DuckDbRunStorage : IRunStorage
     /// <returns>A <see cref="ValueTask"/> representing the asynchronous dispose operation.</returns>
     public async ValueTask DisposeAsync()
     {
+        if (Interlocked.Exchange(ref disposed, 1) != 0) return;
         queue.Writer.TryComplete();
         try { await writerTask.WaitAsync(TimeSpan.FromSeconds(5)); } catch { }
         await shutdown.CancelAsync();

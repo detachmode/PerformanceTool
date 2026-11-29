@@ -131,6 +131,7 @@ public sealed record StoredBeeSummary(
 /// <param name="Steps">Optional step definitions per scenario entry.</param>
 /// <param name="Preflight">Optional persisted preflight program execution result and logs.</param>
 /// <param name="Shutdown">Optional persisted shutdown program execution result and logs.</param>
+/// <param name="TrimmedFlags">Bitmask indicating which data tiers were trimmed or shed for this run (brain 0077).</param>
 public sealed record StoredRunData(
     string RunId,
     DateTimeOffset StartedUtc,
@@ -142,7 +143,8 @@ public sealed record StoredRunData(
     string? Error,
     IReadOnlyList<IReadOnlyList<StepInfo>>? Steps = null,
     StoredProgramRunDto? Preflight = null,
-    StoredProgramRunDto? Shutdown = null);
+    StoredProgramRunDto? Shutdown = null,
+    RunTrimmedFlags TrimmedFlags = RunTrimmedFlags.None);
 
 /// <summary>Serialized export artifact for a stored run.</summary>
 /// <param name="FileName">Suggested download file name including extension.</param>
@@ -333,4 +335,10 @@ public interface IRunStorage : IAsyncDisposable
     /// <param name="ct">Cancellation token.</param>
     /// <returns>Summary of the imported run.</returns>
     Task<StoredRunSummary> ImportRunAsync(string fileName, Stream content, CancellationToken ct = default);
+
+    /// <summary>Deletes a stored run and all of its associated data (bees, calls, logs, traces, runtime data, sources, and summaries; brain 0077).</summary>
+    /// <param name="runId">Unique run identifier to delete.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns><see langword="true"/> if the run existed and was deleted; otherwise <see langword="false"/>.</returns>
+    Task<bool> DeleteRunAsync(string runId, CancellationToken ct = default);
 }

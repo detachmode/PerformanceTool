@@ -203,6 +203,7 @@ public sealed class BeesharpAppBuilder
         // "Storage:Provider" is DuckDb (default) or Memory; anything else fails with a message naming the supported ones.
         var storageOptions = new StorageOptions
         {
+            MaxSizeMb = long.TryParse(config["Storage:MaxSizeMb"], out var maxSizeMb) ? maxSizeMb : null,
             Provider = config["Storage:Provider"] ?? StorageOptions.DuckDb,
             DuckDbPath = config["Storage:DuckDbPath"],
             Root = contentRoot,

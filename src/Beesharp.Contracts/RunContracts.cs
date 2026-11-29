@@ -159,6 +159,26 @@ public sealed record StoredProgramRunDto(
     string? Error,
     IReadOnlyList<string> Logs);
 
+/// <summary>Bitmask describing which optional data tiers were trimmed or shed from a stored run to stay within <c>Storage:MaxSizeMb</c> (brain 0077).</summary>
+[Flags]
+public enum RunTrimmedFlags
+{
+    /// <summary>No data has been trimmed.</summary>
+    None = 0,
+
+    /// <summary>Tier 1: log lines of successful, non-slow bees were removed.</summary>
+    OkLogs = 1,
+
+    /// <summary>Tier 2: HTTP call headers and fetched distributed trace spans were removed.</summary>
+    HeadersAndTraces = 2,
+
+    /// <summary>Tier 3: raw calls were replaced with an endpoint summary snapshot and bee logs were capped to failed bees.</summary>
+    SummaryOnly = 4,
+
+    /// <summary>Live shedding was engaged while this run was active to stay within the configured size limit.</summary>
+    LiveShedding = 8,
+}
+
 /// <summary>Summary metadata for a persisted load test run returned by <c>GET /api/runs</c>.</summary>
 /// <param name="RunId">Unique run identifier.</param>
 /// <param name="StartedUtc">UTC timestamp when the run started.</param>
@@ -169,6 +189,7 @@ public sealed record StoredProgramRunDto(
 /// <param name="FailedBees">Number of failed or canceled bees in the run.</param>
 /// <param name="TotalLogs">Total number of log rows stored for the run.</param>
 /// <param name="Error">Optional run-level error message.</param>
+/// <param name="TrimmedFlags">Bitmask indicating which data tiers were trimmed or shed for this run (brain 0077).</param>
 public sealed record StoredRunSummary(
     string RunId,
     DateTimeOffset StartedUtc,
@@ -178,7 +199,8 @@ public sealed record StoredRunSummary(
     int TotalBees,
     int FailedBees,
     long TotalLogs,
-    string? Error);
+    string? Error,
+    RunTrimmedFlags TrimmedFlags = RunTrimmedFlags.None);
 
 /// <summary>Full persisted execution details for one bee in <c>GET /api/runs/{runId}/bees/{sequence}</c>.</summary>
 /// <param name="RunId">Identifier of the run containing this bee.</param>

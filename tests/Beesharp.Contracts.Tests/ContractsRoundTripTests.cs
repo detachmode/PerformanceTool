@@ -52,6 +52,8 @@ public class ContractsRoundTripTests
     public void Stored_run_bee_detail_and_log_page_round_trip()
     {
         RoundTrip(new StoredRunSummary("r1", DateTimeOffset.UtcNow, null, "Finished", 3, 10, 1, 99, null));
+        var trimmed = RoundTrip(new StoredRunSummary("r2", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, "Finished", 5, 10, 1, 12, null, RunTrimmedFlags.OkLogs | RunTrimmedFlags.HeadersAndTraces));
+        Assert.Equal(RunTrimmedFlags.OkLogs | RunTrimmedFlags.HeadersAndTraces, trimmed.TrimmedFlags);
         var detail = RoundTrip(new StoredBeeDetail("r1", 2, 0, 1, 50, 500, 10, "boom",
             [new RecordedCall("GET /x", 0, 50, 500, 10, "boom")], [new RecordedLog(0.5, "Error", "bad", "stack", null)]));
         Assert.Single(detail.Calls);

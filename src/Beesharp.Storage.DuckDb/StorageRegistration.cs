@@ -21,7 +21,9 @@ public static class StorageRegistration
         else
         {
             var path = options.ResolveDuckDbPath();
-            services.AddSingleton<IRunStorage>(_ => new DuckDbRunStorage(path));
+            var maxSizeBytes = options.ResolveMaxSizeBytes();
+            services.AddSingleton<IRunStorage>(sp =>
+                new DuckDbRunStorage(path, maxSizeBytes, sp.GetService<ILogger<DuckDbRunStorage>>()));
         }
         return services;
     }

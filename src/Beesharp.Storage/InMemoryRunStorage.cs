@@ -458,5 +458,12 @@ public sealed class InMemoryRunStorage : IRunStorage
         throw new NotSupportedException("Importing run files requires DuckDB storage.");
 
     /// <inheritdoc />
+    public Task<bool> DeleteRunAsync(string runId, CancellationToken ct = default)
+    {
+        lock (sync)
+            return Task.FromResult(runs.RemoveAll(r => r.RunId == runId) > 0);
+    }
+
+    /// <inheritdoc />
     public ValueTask DisposeAsync() => ValueTask.CompletedTask;
 }

@@ -1,6 +1,6 @@
 # 0077. Configurable DB max size, tiered retention, and live shedding
 
-- Status: Accepted (user decisions: unlimited default, progressive live shedding, tiered cleanup with capped failed-bee logs in Tier 3, physical compaction on startup only); implementation details Proposed, not implemented
+- Status: Accepted, implemented
 - Date: 2026-11-29
 
 ## What

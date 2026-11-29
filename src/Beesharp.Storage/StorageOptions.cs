@@ -18,8 +18,18 @@ public sealed class StorageOptions
     /// <summary>The DuckDB file. Relative paths start at <see cref="Root"/>. Default: <c>data/beesharp.duckdb</c>.</summary>
     public string? DuckDbPath { get; set; }
 
+    /// <summary>
+    /// Optional maximum database size in megabytes (<c>Storage:MaxSizeMb</c> / <c>Storage__MaxSizeMb</c>, brain 0077).
+    /// When <see langword="null"/> or <c>&lt;= 0</c>, database size is unlimited.
+    /// </summary>
+    public long? MaxSizeMb { get; set; }
+
     /// <summary>The folder relative paths start from (the host's content root). Default: the current directory.</summary>
     public string Root { get; set; } = Directory.GetCurrentDirectory();
+
+    /// <summary>Returns <see cref="MaxSizeMb"/> converted to bytes, or <see langword="null"/> when unlimited (<see langword="null"/> or <c>&lt;= 0</c>).</summary>
+    /// <returns>The maximum database size in bytes, or <see langword="null"/> if unlimited.</returns>
+    public long? ResolveMaxSizeBytes() => MaxSizeMb is > 0 ? checked(MaxSizeMb.Value * 1024L * 1024L) : null;
 
     /// <summary>The normalized provider name; throws <see cref="NotSupportedException"/> naming the supported providers for anything else (SQLite was dropped, brain 0054).</summary>
     /// <returns>The canonical provider name (<see cref="DuckDb"/> or <see cref="Memory"/>).</returns>

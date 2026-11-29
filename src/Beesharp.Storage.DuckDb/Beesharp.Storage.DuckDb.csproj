@@ -20,6 +20,11 @@
 
   <ItemGroup>
     <Using Include="Beesharp.Contracts" />
+    <Using Include="Microsoft.Extensions.Logging" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Beesharp.Storage.Tests" />
   </ItemGroup>
 
 </Project>
