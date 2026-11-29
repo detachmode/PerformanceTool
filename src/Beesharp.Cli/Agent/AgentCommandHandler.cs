@@ -119,11 +119,11 @@ internal static class AgentCommandHandler
                         payload = new AgentEventsResponse([], after, null, false);
                         break;
                     }
-                    pollSeconds = Math.Min(60, remaining);
+                    pollSeconds = Math.Min(45, remaining);
                 }
                 else
                 {
-                    pollSeconds = 60;
+                    pollSeconds = 45;
                 }
             }
 

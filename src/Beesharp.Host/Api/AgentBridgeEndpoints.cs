@@ -146,11 +146,29 @@ public static class AgentBridgeEndpoints
             http.Response.Headers.CacheControl = "no-cache";
             http.Response.Headers["X-Accel-Buffering"] = "no";
 
-            await foreach (var ev in hub.SubscribeBrowserAsync(session!, ct))
+            // Send a ": keepalive" SSE comment every 25 s so Kubernetes Ingress / nginx / Envoy / ALB proxies
+            // (which often default to 60 s idle read timeout) never drop an idle browser stream.
+            await using var enumerator = hub.SubscribeBrowserAsync(session!, ct).GetAsyncEnumerator(ct);
+            Task<bool>? nextTask = null;
+            while (!ct.IsCancellationRequested)
             {
-                var json = JsonSerializer.Serialize(ev, JsonOpts);
-                await http.Response.WriteAsync($"data: {json}\n\n", ct);
-                await http.Response.Body.FlushAsync(ct);
+                nextTask ??= enumerator.MoveNextAsync().AsTask();
+                var delayTask = Task.Delay(TimeSpan.FromSeconds(25), ct);
+                var winner = await Task.WhenAny(nextTask, delayTask);
+                if (winner == nextTask)
+                {
+                    var hasNext = await nextTask;
+                    nextTask = null;
+                    if (!hasNext) break;
+                    var json = JsonSerializer.Serialize(enumerator.Current, JsonOpts);
+                    await http.Response.WriteAsync($"data: {json}\n\n", ct);
+                    await http.Response.Body.FlushAsync(ct);
+                }
+                else
+                {
+                    await http.Response.WriteAsync(": keepalive\n\n", ct);
+                    await http.Response.Body.FlushAsync(ct);
+                }
             }
         });
 
