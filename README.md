@@ -12,8 +12,9 @@ A load-testing tool with a web UI: scenarios are C# (built in or uploaded as scr
 
 - **[API & Scripting Guide](docs/api-guide.md)** — define scenarios & C# 15 union step machines, name/tag HTTP calls, configure load plans & presets, embed `Beesharp.Host`, and use the REST API.
 - **[OpenTelemetry Tracing & Jaeger Setup](docs/tracing.md)** — distributed tracing (one bee = one trace), `traceparent` propagation, and OTLP export to Jaeger or an OpenTelemetry Collector.
-- **[CLI Reference](docs/cli.md)** — headless CI runs (`beesharp run`) and offline/remote run inspection (`beesharp runs`).
+- **[CLI Reference](docs/cli.md)** — headless CI runs (`beesharp run`), offline/remote run inspection (`beesharp runs`), and connecting any AI coding harness (`beesharp agent`).
 - **[Domain Language](docs/context.md)** — shared vocabulary (actors/bees, scenarios, steps, calls, bursts).
+- **[Release Notes](CHANGELOG.md)** — what changed in each release.
 
 ## Run with Docker Compose
 
@@ -37,10 +38,8 @@ services:
       # Optional: add a script from this repo's examples/ folder (read-only).
       - ./examples/http-health-check.cs:/app/scripts/http-health-check.cs:ro
     environment:
-      # Optional: the AI assistant. Without AI__Model the chat icon stays hidden.
-      # AI__Model: gpt-4.1-mini
-      # AI__ApiKey: ${OPENAI_API_KEY}
-      # AI__Endpoint: http://ollama:11434/v1   # any OpenAI-compatible server
+      # Optional: cap DuckDB disk usage with tiered retention & startup compaction (unlimited when unset).
+      # Storage__MaxSizeMb: 512
       # Optional: send the actors' traces (actor, step and call spans) to an OpenTelemetry collector. Off without it.
       # Tracing__OtlpEndpoint: http://otel-collector:4318   # http/protobuf; for gRPC use :4317 and Tracing__Protocol: grpc
       # Optional: keep runs in memory only (nothing written to /app/data).
@@ -99,6 +98,10 @@ beesharp run --preset "Black Friday" --env Staging --root ./load-tests --export 
 # Inspect an exported run bundle offline or query a live server
 beesharp runs summary run.zip
 beesharp runs list --url http://localhost:5281
+
+# Connect any AI coding harness (Antigravity, VS Code, Claude Code, Codex, ...) to your live browser session
+beesharp agent connect http://localhost:5281 --label Antigravity
+beesharp agent wait
 ```
 
 See [docs/cli.md](docs/cli.md) for all subcommands, options, exit codes, and local build instructions.
