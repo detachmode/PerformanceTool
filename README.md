@@ -75,6 +75,33 @@ Open http://localhost:5281.
 - **Update:** `docker compose pull && docker compose up -d`. Pin a version (`:1.2.3`) instead of `latest` to
   update on your own schedule.
 
+## Storage & DB size limit
+
+By default DuckDB storage (`data/beesharp.duckdb`) is **unlimited**. On long-running servers, Docker, or Kubernetes deployments, set a size cap in megabytes via `appsettings.json` or an environment variable:
+
+```json
+{
+  "Storage": {
+    "Provider": "DuckDb",
+    "DuckDbPath": "data/beesharp.duckdb",
+    "MaxSizeMb": 512
+  }
+}
+```
+
+```bash
+Storage__MaxSizeMb=512
+```
+
+When `MaxSizeMb` is unset or `<= 0`, no automatic trimming runs. When set, Beesharp enforces the cap down to an **80% target watermark** using a **4-tier retention policy** on oldest non-active runs first (preserving failures and summaries longest):
+
+1. **Tier 1 (`OkLogs`):** removes logs of successful (`ok`) bees; keeps failed, slow, host, preflight, and shutdown logs.
+2. **Tier 2 (`HeadersAndTraces`):** drops captured HTTP headers (`calls.headers_json`) and fetched distributed trace spans.
+3. **Tier 3 (`SummaryOnly`):** snapshots per-endpoint p50/p95/error aggregates into `run_call_summaries`, then drops raw `calls` and excess logs (keeping capped failed-bee logs, charts, `/calls` overview, and source snapshots).
+4. **Tier 4:** deletes the oldest runs completely and cleans up unreferenced source blobs.
+
+If a **single active run** exceeds `MaxSizeMb` with no older runs left, Beesharp never aborts the run — it engages **progressive live shedding** (`> 100%` skips `ok` bee logs, `> 115%` also skips headers/traces/slow bee logs, `> 135%` keeps only bee summary rows). On **startup**, if the physical `.duckdb` file is over `MaxSizeMb` with significant reclaimable space, Beesharp automatically compacts it in place before serving traffic. Runs that were trimmed report their flags in the UI, REST API, and CLI.
+
 ## Command-line tool (`beesharp`)
 
 Install `Beesharp.Cli` as a global .NET tool (requires the .NET 11 SDK/runtime):

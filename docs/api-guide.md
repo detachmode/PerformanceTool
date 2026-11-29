@@ -307,6 +307,34 @@ Every bee is the root of its own distributed trace (`actor → step → call`) a
 
 ---
 
-## 8. CLI Reference
+## 8. Storage & DB Size Limit
 
-For headless CI runs, Parquet `.zip` run bundles, offline inspection, and regression comparisons (`beesharp run`, `beesharp runs summary|calls|errors|logs|bee|compare|timeline`), see [docs/cli.md](cli.md).
+Configure run storage in `appsettings.json` or with `Storage__*` environment variables:
+
+```json
+{
+  "Storage": {
+    "Provider": "DuckDb",
+    "DuckDbPath": "data/beesharp.duckdb",
+    "MaxSizeMb": 512
+  }
+}
+```
+
+| Key | Env var | Default | Meaning |
+|---|---|---|---|
+| `Storage:Provider` | `Storage__Provider` | `DuckDb` | `DuckDb` (persistent) or `Memory` (ephemeral). |
+| `Storage:DuckDbPath` | `Storage__DuckDbPath` | `data/beesharp.duckdb` | Path to the DuckDB file (relative to content root). |
+| `Storage:MaxSizeMb` | `Storage__MaxSizeMb` | unset (`null` / `0` = unlimited) | Maximum DuckDB size in MiB. Triggers tiered retention down to an 80% watermark when exceeded. |
+
+**Retention tiers** (applied to oldest non-active, non-pinned runs first):
+1. **`OkLogs`** — drops logs of successful bees (keeps failed, slow, host, preflight, and shutdown logs).
+2. **`HeadersAndTraces`** — drops `calls.headers_json` and fetched trace spans.
+3. **`SummaryOnly`** — snapshots per-endpoint aggregates (`run_call_summaries`), drops raw `calls` and excess logs while keeping charts, `/calls` p50/p95 overview, and capped failed-bee logs.
+4. **Delete oldest runs** — removes the oldest runs and GCs unreferenced source blobs.
+
+Active runs that exceed `MaxSizeMb` alone switch to **progressive live shedding** (`> 100%` / `> 115%` / `> 135%`) instead of aborting, and **startup compaction** reclaims physical `.duckdb` space on restart when reclaimable space is significant. See [brain 0077](brain/0077-db-size-limit-and-retention.md) for full details.
+
+## 9. CLI Reference
+
+For headless CI runs, Parquet `.zip` run bundles, offline/live inspection, and connecting AI coding harnesses (`beesharp run`, `beesharp runs ...`, `beesharp agent ...`), see [docs/cli.md](cli.md).
