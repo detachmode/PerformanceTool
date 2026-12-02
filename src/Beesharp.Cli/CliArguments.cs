@@ -120,6 +120,16 @@ public static class CliArguments
           --export-format <fmt>     Export format: parquet, duckdb, json, or csv (inferred from --export path when omitted).
           -h, --help                This text.
 
+        Plan & preset settings:
+        """ + "\n" +
+        "  slowThresholdMs              " + PlanSettingHelp.SlowThresholdPlan + "\n" +
+        "  scenarios[].slowThresholdMs  " + PlanSettingHelp.SlowThresholdScenario + "\n" +
+        "  maxConcurrency               " + PlanSettingHelp.MaxInFlightPlan + "\n" +
+        "  scenarios[].maxInFlight      " + PlanSettingHelp.MaxInFlightScenario + "\n" +
+        "  scenarios[].pattern          " + PlanSettingHelp.SpawningPattern + "\n" +
+        "  preflightScriptId            " + PlanSettingHelp.Preflight + "\n" +
+        "  shutdownScriptId             " + PlanSettingHelp.Shutdown + "\n\n" +
+        """
         The run starts with the preflight, then the scenario entries, then the shutdown program (as in the UI).
         Ctrl+C stops the run like Stop in the UI: bees in flight are canceled, the shutdown program still runs, the run is saved.
 

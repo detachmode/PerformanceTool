@@ -212,7 +212,7 @@ public sealed class LoadRunner(ScenarioCatalog catalog)
                     runBag: data.RunBagFor(new DataWriter(DataWriterKind.Bee, entry, seq)),
                     runStopped: () => ct.IsCancellationRequested,
                     stepVisitSink: v => { lock (stepVisits) stepVisits.Add(v); },
-                    thresholds: scenario.SlowThresholds,
+                    thresholds: plan.EffectiveThresholdsFor(entryConfig, scenario.SlowThresholds),
                     captureHeaders: plan.CaptureHeaders,
                     measureHttpTimingSplit: plan.MeasureHttpTimingSplit,
                     trace: trace);
@@ -269,7 +269,7 @@ public sealed class LoadRunner(ScenarioCatalog catalog)
                     failedStep,
                     failedRep,
                     stepVisits.Count > 0 ? stepVisits : null,
-                    trace?.TraceId));
+                    trace is { IsRecorded: true } ? trace.TraceId : null));
             }
 
             await Task.WhenAll(Enumerable.Range(0, plan.Scenarios.Count).Select(ScheduleEntry));

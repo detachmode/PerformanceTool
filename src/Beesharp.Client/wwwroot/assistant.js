@@ -83,18 +83,25 @@ export function highlightTarget(target, label, body, durationMs = 5000) {
         activeSpotlightCleanup = null;
     }
     if (!target) return false;
-    let match = null;
-    for (const el of document.querySelectorAll("[data-ui-target]")) {
-        if (el.getAttribute("data-ui-target") === target) {
-            match = el;
-            break;
+    const findMatch = () => {
+        for (const el of document.querySelectorAll("[data-ui-target]")) {
+            if (el.getAttribute("data-ui-target") === target) return el;
         }
-    }
+        return null;
+    };
+    let match = findMatch();
     if (!match) return false;
 
     // Instant scroll so getBoundingClientRect() immediately reflects the final position;
     // on mobile, prefer the upper half of the viewport so the element stays above the compact chat popup.
     match.scrollIntoView({ behavior: "auto", block: isMobile() ? "start" : "center", inline: "nearest" });
+
+    // If the highlighted target is a selectable row (bee, call, endpoint), select it so the detail pane matches the popup.
+    const didSelect = match.tagName === "BUTTON" && match.hasAttribute("aria-pressed") && match.getAttribute("aria-pressed") !== "true";
+    if (didSelect) {
+        match.click();
+    }
+
     match.classList.add("agent-spotlight");
 
     const hasBody = typeof body === "string" && body.trim().length > 0;
@@ -143,18 +150,24 @@ export function highlightTarget(target, label, body, durationMs = 5000) {
         const r = match.getBoundingClientRect();
         const cw = card.offsetWidth || 320;
         const ch = card.offsetHeight || 40;
+        const gap = 12;
         const left = Math.max(8, Math.min(window.innerWidth - cw - 8, r.left));
         const spaceAbove = r.top - 58;
-        const top = spaceAbove >= ch
-            ? Math.max(56, r.top - ch - 8)
-            : Math.min(window.innerHeight - ch - 8, Math.max(56, r.bottom + 8));
+        const placedAbove = spaceAbove >= ch + gap;
+        const top = placedAbove
+            ? Math.max(56, r.top - ch - gap)
+            : Math.min(window.innerHeight - ch - 8, Math.max(56, r.bottom + gap));
         card.style.left = left + "px";
         card.style.top = Math.max(56, top) + "px";
+        card.dataset.placement = placedAbove ? "above" : "below";
+        const anchorX = Math.max(18, Math.min(cw - 18, (r.left + Math.min(r.width, 80) / 2) - left));
+        card.style.setProperty("--caret-x", anchorX + "px");
     };
 
     if (bodyEl) {
         requestAnimationFrame(() => {
-            if (bodyEl.scrollHeight > bodyEl.clientHeight + 2) {
+            if (bodyEl.scrollHeight > bodyEl.clientHeight + 4) {
+                bodyEl.classList.add("clamped");
                 moreBtn = document.createElement("button");
                 moreBtn.type = "button";
                 moreBtn.className = "agent-spotlight-more";
@@ -162,6 +175,7 @@ export function highlightTarget(target, label, body, durationMs = 5000) {
                 moreBtn.addEventListener("click", () => {
                     pauseAutoDismiss();
                     const expanded = bodyEl.classList.toggle("expanded");
+                    bodyEl.classList.toggle("clamped", !expanded);
                     moreBtn.textContent = expanded ? "Show less" : "Show more";
                     requestAnimationFrame(positionCard);
                 });
@@ -172,6 +186,24 @@ export function highlightTarget(target, label, body, durationMs = 5000) {
     } else {
         positionCard();
         requestAnimationFrame(positionCard);
+    }
+
+    const reapplySpotlight = () => {
+        const current = findMatch();
+        if (current) {
+            if (current !== match) {
+                match.removeEventListener("click", cleanup);
+                match.classList.remove("agent-spotlight");
+                match = current;
+                match.addEventListener("click", cleanup, { once: true });
+            }
+            match.classList.add("agent-spotlight");
+            positionCard();
+        }
+    };
+    if (didSelect) {
+        setTimeout(reapplySpotlight, 60);
+        setTimeout(reapplySpotlight, 220);
     }
 
     const onKey = e => { if (e.key === "Escape") cleanup(); };
@@ -238,6 +270,18 @@ function renderSpotlightBody(container, text) {
             h.textContent = trimmed.replace(/^#+\s+/, "");
             container.appendChild(h);
             i++;
+            continue;
+        }
+        if (trimmed.startsWith("- ") || trimmed.startsWith("* ")) {
+            const ul = document.createElement("ul");
+            ul.className = "agent-hl-list";
+            while (i < lines.length && (lines[i].trimStart().startsWith("- ") || lines[i].trimStart().startsWith("* "))) {
+                const li = document.createElement("li");
+                appendInlineFormatted(li, lines[i].trimStart().slice(2));
+                ul.appendChild(li);
+                i++;
+            }
+            container.appendChild(ul);
             continue;
         }
         const p = document.createElement("p");

@@ -375,8 +375,8 @@ public sealed class ScenarioContext
             ttfbMs,
             responseReadMs,
             headers,
-            span?.TraceId,
-            span?.SpanId));
+            span is { IsRecorded: true } ? span.TraceId : null,
+            span is { IsRecorded: true } ? span.SpanId : null));
     }
 
     private static Dictionary<string, string>? ExtractAllowedHeaders(
@@ -562,7 +562,9 @@ public sealed class ScenarioContext
         var span = trace?.StartCall(endpoint, null, makeCurrent: false, DateTimeOffset.UtcNow - TimeSpan.FromMilliseconds(durationMs));
         span?.Finish(endpoint, statusCode, error);
         span?.Stop();
-        callSink?.Invoke(new RecordedCall(rawName, off, durationMs, statusCode, bytes, error, Math.Max(0, CurrentStep), CurrentRep, endpoint, method, SlowThresholdMs: thresholdMs, TraceId: span?.TraceId, SpanId: span?.SpanId));
+        var traceId = span is { IsRecorded: true } ? span.TraceId : null;
+        var spanId = span is { IsRecorded: true } ? span.SpanId : null;
+        callSink?.Invoke(new RecordedCall(rawName, off, durationMs, statusCode, bytes, error, Math.Max(0, CurrentStep), CurrentRep, endpoint, method, SlowThresholdMs: thresholdMs, TraceId: traceId, SpanId: spanId));
     }
 
     /// <summary>Measures an async step as a named call, recording its offset, duration and any failure.</summary>
@@ -588,12 +590,14 @@ public sealed class ScenarioContext
         var sw = Stopwatch.StartNew();
         // The measured work runs inside the call's span (brain 0063), so HTTP calls it makes (and plain code) nest under it.
         var span = trace?.StartCall(endpoint, null, makeCurrent: true);
+        var traceId = span is { IsRecorded: true } ? span.TraceId : null;
+        var spanId = span is { IsRecorded: true } ? span.SpanId : null;
         try
         {
             await work();
             sw.Stop();
             span?.Finish(endpoint, statusCode, null);
-            callSink?.Invoke(new RecordedCall(rawName, offsetMs, sw.Elapsed.TotalMilliseconds, statusCode, bytes, null, step, rep, endpoint, method, SlowThresholdMs: thresholdMs, TraceId: span?.TraceId, SpanId: span?.SpanId));
+            callSink?.Invoke(new RecordedCall(rawName, offsetMs, sw.Elapsed.TotalMilliseconds, statusCode, bytes, null, step, rep, endpoint, method, SlowThresholdMs: thresholdMs, TraceId: traceId, SpanId: spanId));
         }
         catch (Exception ex)
         {
@@ -601,7 +605,7 @@ public sealed class ScenarioContext
             // A call cut off because the user stopped the run is kept as failed with the time it ran until the stop (brain 0053).
             var error = ex is OperationCanceledException && runStopped?.Invoke() == true ? ExecutionResult.CanceledError : ex.Message;
             span?.Finish(endpoint, null, error);
-            callSink?.Invoke(new RecordedCall(rawName, offsetMs, sw.Elapsed.TotalMilliseconds, null, 0, error, step, rep, endpoint, method, SlowThresholdMs: thresholdMs, TraceId: span?.TraceId, SpanId: span?.SpanId));
+            callSink?.Invoke(new RecordedCall(rawName, offsetMs, sw.Elapsed.TotalMilliseconds, null, 0, error, step, rep, endpoint, method, SlowThresholdMs: thresholdMs, TraceId: traceId, SpanId: spanId));
             throw;
         }
         finally

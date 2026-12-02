@@ -66,7 +66,7 @@
             }
             else if (tab == BeeTab.Steps)
             {
-                <StepList @key="fb.Sequence" Steps="StepLogic.ForBee(Steps, detail.Calls, fb.FailedStep, fb.FailedRep, fb.Error, detail.StepVisits)" Logs="detail.Logs" DefaultExpanded="stepsAllExpanded" ResetKey="stepsExpandVersion" AriaLabel="@("Steps of " + fb.Name)" OnCallClick="OpenEndpoint" />
+                <StepList @key="fb.Sequence" Steps="StepLogic.ForBee(Steps, detail.Calls, fb.FailedStep, fb.FailedRep, fb.Error, detail.StepVisits)" Logs="detail.Logs" DefaultExpanded="stepsAllExpanded" ResetKey="stepsExpandVersion" FocusStep="FocusStep" FocusStepVersion="FocusStepVersion" AriaLabel="@("Steps of " + fb.Name)" OnCallClick="OpenEndpoint" />
             }
             else if (tab == BeeTab.Logs)
             {
@@ -138,7 +138,7 @@
             @if (tab == BeeTab.Steps)
             {
                 var nowCall = ra.Calls.LastOrDefault(c => !c.Skipped && c.OffsetMs <= elapsedMs)?.Name;
-                <StepList @key="ra.Sequence" Steps="StepLogic.ForRunning(Steps, ra, elapsedMs)" NowCall="@nowCall" LiveLogs="@(DataMode.IsFakeMode ? null : runningLogs)" DefaultExpanded="stepsAllExpanded" ResetKey="stepsExpandVersion" AriaLabel="@("Steps of " + ra.Name)" OnCallClick="OpenEndpoint" />
+                <StepList @key="ra.Sequence" Steps="StepLogic.ForRunning(Steps, ra, elapsedMs)" NowCall="@nowCall" LiveLogs="@(DataMode.IsFakeMode ? null : runningLogs)" DefaultExpanded="stepsAllExpanded" ResetKey="stepsExpandVersion" FocusStep="FocusStep" FocusStepVersion="FocusStepVersion" AriaLabel="@("Steps of " + ra.Name)" OnCallClick="OpenEndpoint" />
             }
             else if (tab == BeeTab.Logs)
             {
@@ -215,11 +215,15 @@
     [Parameter] public bool ShowNav { get; set; } = true;
     /// <summary>Show the ⋯ menu ("Open in full log viewer"); off where the panel already sits next to the logs.</summary>
     [Parameter] public bool ShowMore { get; set; } = true;
+    /// <summary>Step index (0-based) to jump to and expand in the Steps tab.</summary>
+    [Parameter] public int? FocusStep { get; set; }
+    /// <summary>Incremented by the host when a step is clicked so the panel switches to Steps and scrolls to it.</summary>
+    [Parameter] public int FocusStepVersion { get; set; }
 
     private BeeTab? tab;
     private BeeTab lastTabParam;
     private bool showTypicals, beeLogWrap = true, beeMenuOpen, stepsAllExpanded;
-    private int stepsExpandVersion;
+    private int stepsExpandVersion, lastFocusStepVersion, scrolledFocusStepVersion;
     private ElementReference bodyEl;
     private readonly List<LiveLogEntryDto> runningLogs = [];
     private int? runningLogSeq;
@@ -243,6 +247,11 @@
     protected override void OnParametersSet()
     {
         if (Tab != lastTabParam) { lastTabParam = Tab; tab = Tab; }
+        if (FocusStepVersion != lastFocusStepVersion)
+        {
+            lastFocusStepVersion = FocusStepVersion;
+            if (Steps.Any && ShownTab() != BeeTab.Steps) SetTab(BeeTab.Steps);
+        }
         var seq = Bee?.Sequence ?? Running?.Sequence;
         if (seq != lastSeq) { lastSeq = seq; beeMenuOpen = false; }
         if (Bee is { } lazy)
@@ -420,6 +429,15 @@
         if (seq is null) { await DropFollowAsync(); return; }
         var live = Running is not null;
         var t = ShownTab();
+        if (t == BeeTab.Steps && FocusStep is { } fs && FocusStepVersion != scrolledFocusStepVersion)
+        {
+            scrolledFocusStepVersion = FocusStepVersion;
+            try { logScrollMod ??= await JS.InvokeAsync<IJSObjectReference>("import", "./log-scroll.js"); } catch { }
+            if (logScrollMod is not null)
+            {
+                try { await logScrollMod.InvokeVoidAsync("scrollToSelector", bodyEl, $".stp[data-step-index='{fs}']"); } catch { }
+            }
+        }
         if (live && t == BeeTab.Steps)
         {
             var key = (seq.Value, t, true);

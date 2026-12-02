@@ -734,7 +734,6 @@ public sealed class RunManager(
                         state = "Shutdown";
                         shutdownState = "Running";
                     }
-                    else state = "Finished";
                 }
 
                 // The shutdown program always runs at the end (brain 0052): after a normal finish, after a stop and after a failed preflight.
@@ -780,7 +779,6 @@ public sealed class RunManager(
                         }
                         catch (Exception) { }
                     }
-                    lock (sync) state = "Finished";
                 }
 
                 if (runPersisted)
@@ -788,7 +786,10 @@ public sealed class RunManager(
                     try { await storage.SaveRuntimeDataAsync(currentRunId, JsonSerializer.Serialize(data.Snapshot(), JsonOpts)); }
                     catch (Exception) { /* losing the final values must not lose the run itself */ }
                     storage.EnqueueRunFinished(currentRunId, DateTimeOffset.UtcNow, "Finished", elapsed, err);
+                    try { await storage.FlushAsync(); }
+                    catch (Exception) { }
                 }
+                lock (sync) state = "Finished";
 
                 // The final trace pass (brain 0065): the run is already finished and shows as such; this task (and so beesharp run) stays until the last traces came or are known missing.
                 if (traceSession is not null)

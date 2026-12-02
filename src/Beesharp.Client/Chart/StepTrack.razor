@@ -68,7 +68,13 @@
                 var on = Selected == st;
                 <div class="sls-row @(flight[st] > 0 ? "has-run" : "") @(failed[st] > 0 ? "has-bad" : "") @(on ? "on" : "")" role="row">
                     <span class="sls-no" aria-hidden="true">@(st + 1)</span>
-                    @if (OnLogs.HasDelegate)
+                    @if (OnSelect.HasDelegate)
+                    {
+                        @* The name jumps to and expands this step in the selected bee; the counts filter the bee list. *@
+                        <button type="button" class="sls-name sls-link" role="cell" @onclick="() => OnSelect.InvokeAsync(st)" @onclick:stopPropagation="true"
+                                title="Show @Steps.Name(st) in the selected bee">@Steps.Name(st)@if (Steps.Times(st) > 1) { <small>×@Steps.Times(st)</small> }</button>
+                    }
+                    else if (OnLogs.HasDelegate)
                     {
                         @* The name opens the logs of this step (every step has them, also one nobody failed at): the counts open the bees. *@
                         <button type="button" class="sls-name sls-link" role="cell" @onclick="() => OnLogs.InvokeAsync(st)" @onclick:stopPropagation="true"
@@ -117,7 +123,9 @@
     [Parameter] public bool SelectedInFlight { get; set; }
     [Parameter] public EventCallback<int> OnFailed { get; set; }
     [Parameter] public EventCallback<int> OnInFlight { get; set; }
-    /// <summary>The step's name was clicked: show the logs of that step.</summary>
+    /// <summary>The step's name was clicked on the scenario page: jump to and expand that step in the selected bee.</summary>
+    [Parameter] public EventCallback<int> OnSelect { get; set; }
+    /// <summary>The step's name was clicked (e.g. overview card): show the logs of that step.</summary>
     [Parameter] public EventCallback<int> OnLogs { get; set; }
     [Parameter] public string AriaLabel { get; set; } = "Steps";
     /// <summary>The run is going: show the "Now" column with the bees at each step right now.</summary>

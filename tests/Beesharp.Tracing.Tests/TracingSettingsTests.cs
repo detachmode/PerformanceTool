@@ -112,4 +112,62 @@ public class TracingSettingsTests
         Assert.True(onExport.Enabled);
         Assert.Equal("http://jaeger:16686/trace/{traceId}", onExport.TraceUrlTemplate);
     }
+
+    [Fact]
+    public void Sampler_defaults_to_parentbased_always_on()
+    {
+        var settings = TracingSettings.FromConfiguration(Config());
+        Assert.Equal(TraceSamplerConfig.Default, settings.EffectiveSampler);
+        Assert.Equal(TraceSamplerKind.ParentBasedAlwaysOn, settings.EffectiveSampler.Kind);
+        Assert.Equal(1.0, settings.EffectiveSampler.Ratio);
+    }
+
+    [Theory]
+    [InlineData("always_on", null, TraceSamplerKind.AlwaysOn, 1.0)]
+    [InlineData("always_off", null, TraceSamplerKind.AlwaysOff, 0.0)]
+    [InlineData("traceidratio", "0.25", TraceSamplerKind.TraceIdRatio, 0.25)]
+    [InlineData("traceidratio", null, TraceSamplerKind.TraceIdRatio, 1.0)]
+    [InlineData("parentbased_always_on", null, TraceSamplerKind.ParentBasedAlwaysOn, 1.0)]
+    [InlineData("parentbased_always_off", null, TraceSamplerKind.ParentBasedAlwaysOff, 0.0)]
+    [InlineData("parentbased_traceidratio", "0.1", TraceSamplerKind.ParentBasedTraceIdRatio, 0.1)]
+    [InlineData("parentbased_traceidratio", "0", TraceSamplerKind.ParentBasedTraceIdRatio, 0.0)]
+    [InlineData("parentbased_traceidratio", "1", TraceSamplerKind.ParentBasedTraceIdRatio, 1.0)]
+    [InlineData(null, "0.2", TraceSamplerKind.ParentBasedTraceIdRatio, 0.2)]
+    public void Standard_otel_sampler_environment_variables_are_honoured(string? sampler, string? arg, TraceSamplerKind expectedKind, double expectedRatio)
+    {
+        var entries = new List<(string, string)>();
+        if (sampler is not null) entries.Add(("OTEL_TRACES_SAMPLER", sampler));
+        if (arg is not null) entries.Add(("OTEL_TRACES_SAMPLER_ARG", arg));
+
+        var settings = TracingSettings.FromConfiguration(Config([.. entries]));
+        Assert.Equal(expectedKind, settings.EffectiveSampler.Kind);
+        Assert.Equal(expectedRatio, settings.EffectiveSampler.Ratio);
+    }
+
+    [Fact]
+    public void Tracing_section_sampler_wins_over_otel_environment_variables()
+    {
+        var settings = TracingSettings.FromConfiguration(Config(
+            ("Tracing:Sampler", "traceidratio"),
+            ("Tracing:SamplerArg", "0.15"),
+            ("OTEL_TRACES_SAMPLER", "always_off"),
+            ("OTEL_TRACES_SAMPLER_ARG", "0.9")));
+        Assert.Equal(TraceSamplerKind.TraceIdRatio, settings.EffectiveSampler.Kind);
+        Assert.Equal(0.15, settings.EffectiveSampler.Ratio);
+    }
+
+    [Fact]
+    public void A_bad_sampler_or_ratio_fails_naming_the_valid_values()
+    {
+        var badSampler = Assert.Throws<InvalidOperationException>(() =>
+            TracingSettings.FromConfiguration(Config(("OTEL_TRACES_SAMPLER", "random"))));
+        Assert.Contains("parentbased_traceidratio", badSampler.Message);
+
+        foreach (var badArg in new[] { "-0.1", "1.5", "abc", "NaN" })
+        {
+            var ex = Assert.Throws<InvalidOperationException>(() =>
+                TracingSettings.FromConfiguration(Config(("OTEL_TRACES_SAMPLER", "traceidratio"), ("OTEL_TRACES_SAMPLER_ARG", badArg))));
+            Assert.Contains("0.0 and 1.0", ex.Message);
+        }
+    }
 }

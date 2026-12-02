@@ -416,7 +416,9 @@ public sealed class FakeRunSource : IRunSource
         for (var i = 0; i < count; i++)
         {
             var (rawName, endpoint, rawUrl) = MaterializeCall(spec[i].Name);
-            var threshold = spec[i].SlowThresholdMs;
+            var threshold = spec[i].SlowThresholdMs
+                ?? (entry >= 0 && entry < Plan.Scenarios.Count ? Plan.Scenarios[entry].SlowThresholdMs : null)
+                ?? Plan.SlowThresholdMs;
             if (i >= ran) { calls.Add(new(i, rawName, offset, 0, null, ErrorDictionary.None, true, 0, Errors: store.Errors, Step: spec[i].Step, Rep: spec[i].Rep, Endpoint: endpoint, SlowThresholdMs: threshold, RawUrl: rawUrl, TraceId: traceId)); continue; }
             var gap = i > 0 && spec[i].Pause ? Math.Round(profile.ThinkMs * (0.6 + 0.8 * rng.NextDouble()), 1) : 0;
             offset += gap;

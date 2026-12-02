@@ -10,8 +10,8 @@ actor (root span, service: beesharp)
                 └── database / downstream service spans
 ```
 
-- **Automatic `traceparent` propagation:** Every outgoing HTTP request from a bee automatically sends a W3C `traceparent` header (with the sampled flag set), whether or not OTLP export is enabled. Your services under test join the bee's trace automatically.
-- **Stored in every run:** Each bee's `TraceId` and each call's `SpanId` are stored with the run (DuckDB, REST API, and export bundles) and shown with a copy button in the `/calls` inspector and the bee's **Calls** tab.
+- **Automatic `traceparent` propagation:** Every outgoing HTTP request from a bee automatically sends a W3C `traceparent` header (sampled by default, or controlled via `OTEL_TRACES_SAMPLER` / `OTEL_TRACES_SAMPLER_ARG`), whether or not OTLP export is enabled. Your services under test follow Beesharp's sampling decision automatically.
+- **Stored in every run:** Each sampled bee's `TraceId` and each call's `SpanId` are stored with the run (DuckDB, REST API, and export bundles) and shown with a copy button in the `/calls` inspector and the bee's **Calls** tab. Unsampled bees omit `TraceId` so trace fetching only queries traces that actually exist in Jaeger.
 - **Opt-in OTLP export:** Exporting Beesharp's own spans (actor, step, call) is **off by default** until you configure an OTLP endpoint. Only Beesharp's actor, step, and call spans are exported — Beesharp's own UI, REST API, and AI assistant traffic are never traced.
 
 ---
@@ -125,14 +125,38 @@ Export is **off** until an endpoint is set (or when `OTEL_SDK_DISABLED=true`). `
 | **Traces-only endpoint** | — | `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` | *(used as written, without appending `/v1/traces`)* |
 | **Protocol** | `Tracing:Protocol` (`Tracing__Protocol`) | `OTEL_EXPORTER_OTLP_PROTOCOL` (or `OTEL_EXPORTER_OTLP_TRACES_PROTOCOL`) | `http/protobuf` (port `4318`); also supports `grpc` (port `4317`) |
 | **Service name** | `Tracing:ServiceName` (`Tracing__ServiceName`) | `OTEL_SERVICE_NAME` | `beesharp` |
+| **Sampler** | `Tracing:Sampler` (`Tracing__Sampler`) | `OTEL_TRACES_SAMPLER` | `parentbased_always_on` (or `parentbased_traceidratio` when only `SamplerArg` is set) |
+| **Sampler argument** | `Tracing:SamplerArg` (`Tracing__SamplerArg`) | `OTEL_TRACES_SAMPLER_ARG` | `1.0` (ratio in `0.0`..`1.0` for ratio-based samplers) |
 | **Trace URL template** | `Tracing:TraceUrlTemplate` (`Tracing__TraceUrlTemplate`) | — | *(none — configurable in UI Settings)* |
 | **Disable SDK** | — | `OTEL_SDK_DISABLED` | `false` (`true` disables export even if an endpoint is set) |
+
+### Controlling trace volume (sampling)
+
+To reduce OpenTelemetry CPU and storage on your services under test and Jaeger during high-load runs, configure Beesharp's sampler with a single environment variable:
+
+```sh
+# Sample 10% of bees (defaults to parentbased_traceidratio when only the arg is set)
+OTEL_TRACES_SAMPLER_ARG=0.1
+```
+
+Or specify both sampler and ratio explicitly (in `appsettings.json` or environment variables):
+
+```sh
+OTEL_TRACES_SAMPLER=parentbased_traceidratio
+OTEL_TRACES_SAMPLER_ARG=0.1
+```
+
+Supported sampler values: `always_on`, `always_off`, `traceidratio`, `parentbased_always_on` (default), `parentbased_always_off`, `parentbased_traceidratio`.
+
+- **Cluster-wide effect:** Unsampled bees still send a valid W3C `traceparent` with the sampled flag cleared (`0`), so downstream services using a `parentbased_*` sampler drop their spans too.
+- **Works with or without OTLP export:** Even if `Tracing:OtlpEndpoint` / `OTEL_EXPORTER_OTLP_ENDPOINT` is unset, Beesharp applies the configured sampler to its fallback listener so downstream services follow the sampling rate.
+- **Accurate post-run trace fetching:** Unsampled bees do not record a `TraceId` on the run or its calls, so background trace fetching (`TraceStore.Url`) only selects from sampled bees — avoiding `not-in-store` misses in Jaeger even at low sampling rates.
 
 ### Behaviour & safety
 
 - **Base URL handling:** For `http/protobuf`, Beesharp automatically appends `/v1/traces` to `Tracing:OtlpEndpoint` / `OTEL_EXPORTER_OTLP_ENDPOINT` if not already present. `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` is used verbatim.
-- **Validation:** An invalid URL or unsupported protocol fails fast at startup (CLI exit code `2`) naming the valid values.
-- **Non-blocking export:** Spans use an always-on sampler and a background batch processor (queue size `32,768`, 3-second export timeout). If Jaeger or the collector is slow or unreachable, spans are dropped rather than slowing down the load run.
+- **Validation:** An invalid URL, unsupported protocol/sampler, or out-of-range sampling ratio fails fast at startup (CLI exit code `2`) naming the valid values.
+- **Non-blocking export:** Spans use a background batch processor (queue size `32,768`, 3-second export timeout). If Jaeger or the collector is slow or unreachable, spans are dropped rather than slowing down the load run.
 
 ---
 

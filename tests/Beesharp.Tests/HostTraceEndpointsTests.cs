@@ -14,6 +14,7 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Beesharp.Tests;
 
 /// <summary>The REST endpoints behind <c>beesharp runs trace --url</c> and <c>runs hotspots --url</c> (brain 0065), against a live in-process host whose run fetched traces.</summary>
+[Collection("Tracing")]
 public sealed class HostTraceEndpointsTests : IDisposable
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);

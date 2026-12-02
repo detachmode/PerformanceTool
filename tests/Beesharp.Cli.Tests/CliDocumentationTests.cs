@@ -67,7 +67,14 @@ public sealed partial class CliDocumentationTests
     [Fact]
     public async Task Every_option_of_beesharp_run_is_documented()
     {
-        AssertDocumented(await HelpAsync("run", "--help"), Section("## `beesharp run`"), "beesharp run");
+        var help = await HelpAsync("run", "--help");
+        AssertDocumented(help, Section("## `beesharp run`"), "beesharp run");
+        Assert.Contains(PlanSettingHelp.SlowThresholdPlan, help);
+        Assert.Contains(PlanSettingHelp.SlowThresholdScenario, help);
+        Assert.Contains(PlanSettingHelp.MaxInFlightPlan, help);
+        Assert.Contains(PlanSettingHelp.SpawningPattern, help);
+        Assert.Contains(PlanSettingHelp.Preflight, help);
+        Assert.Contains(PlanSettingHelp.Shutdown, help);
     }
 
     [Fact]

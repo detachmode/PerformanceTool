@@ -14,6 +14,8 @@ public sealed class LoadPlan
     public const double MaxRatePerMinute = 60_000;
     /// <summary>Maximum allowed number of bees started together in a single burst.</summary>
     public const int MaxBeesPerBurst = 1000;
+    /// <summary>Maximum allowed slow-call threshold in milliseconds (5 minutes, matching max timeout).</summary>
+    public const double MaxSlowThresholdMs = 300_000;
 
     /// <summary>Scenario entries included in this plan.</summary>
     public List<ScenarioRunConfig> Scenarios { get; set; } = [];
@@ -23,6 +25,11 @@ public sealed class LoadPlan
     public int MaxConcurrency { get; set; } = 0;
     /// <summary>Per-call/per-execution timeout in seconds.</summary>
     public int TimeoutSeconds { get; set; } = 30;
+    /// <summary>
+    /// Optional plan-wide slow-call threshold in milliseconds (null = automatic slow rule).
+    /// Cascading precedence: per-call / per-endpoint rule in code → <see cref="ScenarioRunConfig.SlowThresholdMs"/> → scenario code default → this setting → automatic rule.
+    /// </summary>
+    public double? SlowThresholdMs { get; set; }
     /// <summary>Default request/response header allowlist captured on slow or failed HTTP calls when <see cref="CaptureHeaders"/> is null.</summary>
     public static readonly IReadOnlyList<string> DefaultCaptureHeaders = ["X-Correlation-Id", "traceparent", "Server-Timing"];
 
@@ -48,11 +55,28 @@ public sealed class LoadPlan
         DurationSeconds = DurationSeconds,
         MaxConcurrency = MaxConcurrency,
         TimeoutSeconds = TimeoutSeconds,
+        SlowThresholdMs = SlowThresholdMs,
         PreflightScriptId = PreflightScriptId,
         ShutdownScriptId = ShutdownScriptId,
         CaptureHeaders = CaptureHeaders is null ? null : [.. CaptureHeaders],
         MeasureHttpTimingSplit = MeasureHttpTimingSplit,
     };
+
+    /// <summary>
+    /// Resolves the effective <see cref="CallThresholds"/> for a scenario entry using the slowness cascade:
+    /// per-call / per-endpoint rules in code → <see cref="ScenarioRunConfig.SlowThresholdMs"/> → scenario code default
+    /// (<see cref="CallThresholds.Default"/>) → <see cref="SlowThresholdMs"/> → automatic rule.
+    /// </summary>
+    public CallThresholds EffectiveThresholdsFor(ScenarioRunConfig entry, CallThresholds scenarioThresholds)
+    {
+        var effectiveDefaultMs = entry.SlowThresholdMs is > 0 ? entry.SlowThresholdMs
+            : scenarioThresholds.Default?.TotalMilliseconds is > 0 ? scenarioThresholds.Default.Value.TotalMilliseconds
+            : SlowThresholdMs is > 0 ? SlowThresholdMs
+            : null;
+        return effectiveDefaultMs is { } ms
+            ? scenarioThresholds.WithDefault(TimeSpan.FromMilliseconds(ms))
+            : scenarioThresholds;
+    }
 
     /// <summary>Validates this load plan and all scenario entries against the supplied catalog.</summary>
     /// <param name="catalog">Scenario catalog used to look up scenarios and validate entry parameters.</param>
@@ -64,6 +88,8 @@ public sealed class LoadPlan
         if (DurationSeconds is < 1 or > 24 * 3600) errors.Add("Duration must be between 1 second and 24 hours.");
         if (MaxConcurrency is < 0 or > 1000) errors.Add("Max in-flight must be 0 (unlimited) or between 1 and 1000.");
         if (TimeoutSeconds is < 1 or > 300) errors.Add("Timeout must be between 1 and 300 seconds.");
+        if (SlowThresholdMs is { } planSlow && (planSlow <= 0 || planSlow > MaxSlowThresholdMs || double.IsNaN(planSlow)))
+            errors.Add($"Slow threshold must be between 1 ms and {MaxSlowThresholdMs:N0} ms.");
 
         foreach (var entry in Scenarios)
         {
@@ -83,6 +109,8 @@ public sealed class LoadPlan
                 errors.Add($"{label}: bees per minute must be between 0 and {MaxRatePerMinute:N0}.");
             if (entry.MaxInFlight is < 1 or > 1000)
                 errors.Add($"{label}: max in-flight must be between 1 and 1000.");
+            if (entry.SlowThresholdMs is { } entrySlow && (entrySlow <= 0 || entrySlow > MaxSlowThresholdMs || double.IsNaN(entrySlow)))
+                errors.Add($"{label}: slow threshold must be between 1 ms and {MaxSlowThresholdMs:N0} ms.");
             foreach (var err in scenario.Spec.Validate(entry.Parameters))
                 errors.Add($"{label}: {err}");
         }
@@ -117,6 +145,8 @@ public sealed class ScenarioRunConfig
     public double BurstsPerMinute { get; set; } = 4;
     /// <summary>Maximum concurrent bees allowed in flight for this scenario (null = fall back to plan default).</summary>
     public int? MaxInFlight { get; set; }
+    /// <summary>Optional scenario-level slow-call threshold in milliseconds (null = inherit scenario code default or plan setting).</summary>
+    public double? SlowThresholdMs { get; set; }
 
     /// <summary>Bees per minute the entry aims at: <see cref="RatePerMinute"/> for linear, bees per burst × bursts per minute for bursts.</summary>
     /// <returns>Effective target rate in bees per minute.</returns>
@@ -135,6 +165,7 @@ public sealed class ScenarioRunConfig
         BeesPerBurst = BeesPerBurst,
         BurstsPerMinute = BurstsPerMinute,
         MaxInFlight = MaxInFlight,
+        SlowThresholdMs = SlowThresholdMs,
         Parameters = (JsonObject)Parameters.DeepClone(),
     };
 

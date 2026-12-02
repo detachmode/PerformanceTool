@@ -13,6 +13,7 @@ using OpenTelemetry.Trace;
 namespace Beesharp.Tests;
 
 /// <summary>The embedded host and the actors' traces (brain 0063): DI-made HttpClients join the trace, export is off unless configured.</summary>
+[Collection("Tracing")]
 public class HostTracingTests : IDisposable
 {
     private readonly string root = Path.Combine(Path.GetTempPath(), "beesharp-host-trace-" + Guid.NewGuid().ToString("N"));
@@ -155,6 +156,45 @@ public class HostTracingTests : IDisposable
         finally
         {
             await app.WebApplication.StopAsync();
+        }
+    }
+
+    [Fact]
+    public async Task Sampler_env_var_drops_unsampled_traces_in_host_and_sends_00_traceparent()
+    {
+        var service = new ServiceUnderTest();
+        var builder = NewBuilder(["run", "--preset", "Smoke", "--duration", "1"], ("OTEL_TRACES_SAMPLER_ARG", "0"));
+        builder.Services.AddHttpClient<ShopClient>().ConfigurePrimaryHttpMessageHandler(() => service);
+        builder.AddScenario<ShopScenario>();
+        builder.AddPreset("Smoke", plan => plan.Duration(TimeSpan.FromSeconds(1)).Add<ShopScenario>(ratePerMinute: 120));
+
+        await using var app = builder.Build();
+        using var output = new StringWriter();
+        using var error = new StringWriter();
+        Assert.Equal(0, await app.RunHeadlessAsync(["run", "--preset", "Smoke", "--duration", "1"], output, error));
+
+        var storage = app.Services.GetRequiredService<IRunStorage>();
+        var run = (await storage.ListRunsAsync(1)).Single();
+        Assert.True(run.TotalBees >= 2);
+        for (var seq = 0; seq < run.TotalBees; seq++)
+        {
+            var bee = (await storage.GetBeeDetailAsync(run.RunId, seq))!;
+            Assert.Null(bee.TraceId);
+            Assert.All(bee.Calls, c =>
+            {
+                Assert.Null(c.TraceId);
+                Assert.Null(c.SpanId);
+            });
+        }
+
+        string?[] seen;
+        lock (service.Traceparents) seen = service.Traceparents.ToArray();
+        Assert.Equal(run.TotalBees * 2, seen.Length);
+        foreach (var header in seen)
+        {
+            var parts = header!.Split('-');
+            Assert.Equal(4, parts.Length);
+            Assert.True((Convert.ToInt32(parts[3], 16) & 1) == 0, "unsampled flag");
         }
     }
 }

@@ -1026,12 +1026,17 @@
     private double? ScenarioDefaultTargetMs(RunSnapshot s)
     {
         if (filter.Entry is { } entryIdx && entryIdx >= 0 && entryIdx < s.Plan.Scenarios.Count)
-            return Catalog.Find(s.Plan.Scenarios[entryIdx].ScenarioId)?.SlowThresholds.Default?.TotalMilliseconds;
+        {
+            var entry = s.Plan.Scenarios[entryIdx];
+            var codeThresholds = Catalog.Find(entry.ScenarioId)?.SlowThresholds ?? CallThresholds.None;
+            return s.Plan.EffectiveThresholdsFor(entry, codeThresholds).Default?.TotalMilliseconds;
+        }
 
         double? shared = null;
         foreach (var entry in s.Plan.Scenarios)
         {
-            var def = Catalog.Find(entry.ScenarioId)?.SlowThresholds.Default?.TotalMilliseconds;
+            var codeThresholds = Catalog.Find(entry.ScenarioId)?.SlowThresholds ?? CallThresholds.None;
+            var def = s.Plan.EffectiveThresholdsFor(entry, codeThresholds).Default?.TotalMilliseconds;
             if (def is not > 0) return null;
             if (shared is null) shared = def;
             else if (Math.Abs(shared.Value - def.Value) > 0.01) return null;

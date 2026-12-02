@@ -6,11 +6,13 @@ using Beesharp.Services;
 using Beesharp.Services.Environments;
 using Beesharp.Services.Scenarios;
 using Beesharp.Services.Storage;
+using Beesharp.Services.TraceStore;
 using Beesharp.Services.Tracing;
 
 namespace Beesharp.Engine.Tests;
 
 /// <summary>One actor = one trace (brain 0063): the services under test receive the actor's trace in <c>traceparent</c>, with or without an exporter.</summary>
+[Collection("Tracing")]
 public class ActorTraceTests
 {
     public sealed record TraceParams(bool FailAtPay = false);
@@ -257,6 +259,119 @@ public class ActorTraceTests
         Assert.Null(call.TraceId);
         Assert.Null(call.SpanId);
         Assert.Null(ctx.TraceId);
+    }
+
+    [Fact]
+    public async Task Unsampled_bees_propagate_00_traceparent_omit_trace_id_and_are_skipped_by_trace_fetching()
+    {
+        await using var server = RecordingServer.Start();
+        var scenario = new TraceScenario(server.Port);
+        var storage = new InMemoryRunStorage();
+        var envDir = Path.Combine(Path.GetTempPath(), $"beesharp-env-trace-{Guid.NewGuid():N}");
+        var envs = new EnvironmentStore(envDir);
+        await envs.SaveAsync(new EnvironmentDefinition
+        {
+            Name = "Test",
+            Variables =
+            [
+                new(TraceStoreSettings.KindKey, "jaeger"),
+                new(TraceStoreSettings.UrlKey, "http://fake-jaeger.test:16686"),
+            ],
+        });
+
+        // Simulates Jaeger + downstream services using parentbased_traceidratio: only traces whose traceparent had -01 exist in the store.
+        var store = new SampledOnlyTraceStore(server);
+        var fetchOptions = new TraceFetchOptions
+        {
+            SettleDelay = TimeSpan.Zero,
+            PollInterval = TimeSpan.FromMilliseconds(20),
+            RetryDelay = TimeSpan.FromMilliseconds(20),
+            RequestInterval = TimeSpan.Zero,
+            FinalPassTimeout = TimeSpan.FromSeconds(5),
+        };
+        var manager = new RunManager(
+            new LoadRunner(new ScenarioCatalog([scenario])),
+            envs,
+            storage,
+            traces: new TraceFetching(new StubTraceStoreFactory(store), fetchOptions));
+
+        var entry = ScenarioRunConfig.CreateFor(scenario);
+        entry.Label = "Checkout";
+        entry.RatePerMinute = 1800; // ~30 bees in 1 s
+        var plan = new LoadPlan { DurationSeconds = 1, MaxConcurrency = 20, TimeoutSeconds = 10, Scenarios = [entry] };
+
+        using (BeesharpTracing.UseFallbackSampler(new TraceSamplerConfig(TraceSamplerKind.ParentBasedTraceIdRatio, 0.5)))
+        {
+            await manager.StartAsync(plan, "Test");
+            await manager.WaitUntilFinishedAsync();
+        }
+
+        var status = manager.GetCurrent();
+        var sampledTraceIds = server.Requests.Select(r => Traceparent.Parse(r.Traceparent ?? "")).Where(t => t.Sampled).Select(t => t.TraceId).ToHashSet();
+        var unsampledTraceIds = server.Requests.Select(r => Traceparent.Parse(r.Traceparent ?? "")).Where(t => !t.Sampled).Select(t => t.TraceId).ToHashSet();
+        Assert.NotEmpty(sampledTraceIds);
+        Assert.NotEmpty(unsampledTraceIds);
+        Assert.Empty(sampledTraceIds.Intersect(unsampledTraceIds));
+
+        var recordedBees = 0;
+        var unsampledBees = 0;
+        foreach (var bee in status.NewBees)
+        {
+            var detail = (await storage.GetBeeDetailAsync(status.RunId, bee.Sequence))!;
+            if (detail.TraceId is not null)
+            {
+                recordedBees++;
+                Assert.Contains(detail.TraceId, sampledTraceIds);
+                Assert.All(detail.Calls, c => Assert.Equal(detail.TraceId, c.TraceId));
+            }
+            else
+            {
+                unsampledBees++;
+                Assert.All(detail.Calls, c =>
+                {
+                    Assert.Null(c.TraceId);
+                    Assert.Null(c.SpanId);
+                });
+            }
+        }
+        Assert.Equal(sampledTraceIds.Count, recordedBees);
+        Assert.Equal(unsampledTraceIds.Count, unsampledBees);
+
+        // TraceFetchSession must only have requested sampled (-01) traces -> 100% hit rate in the store.
+        var fetches = await storage.GetTraceFetchesAsync(status.RunId);
+        Assert.NotEmpty(fetches);
+        Assert.All(fetches, f =>
+        {
+            Assert.Equal(TraceFetchStatus.Found, f.Status);
+            Assert.Contains(f.TraceId, sampledTraceIds);
+        });
+        Assert.All(store.RequestedIds, id => Assert.Contains(id, sampledTraceIds));
+    }
+
+    private sealed class StubTraceStoreFactory(ITraceStore store) : ITraceStoreFactory
+    {
+        public ITraceStore Create(TraceStoreSettings settings) => store;
+    }
+
+    private sealed class SampledOnlyTraceStore(RecordingServer server) : ITraceStore
+    {
+        public List<string> RequestedIds { get; } = [];
+        public string Kind => TraceStoreKinds.Jaeger;
+        public string Description => "fake-jaeger";
+
+        public Task<TraceLookup> GetTraceAsync(string traceId, DateTimeOffset from, DateTimeOffset to, CancellationToken ct)
+        {
+            lock (RequestedIds) RequestedIds.Add(traceId);
+            var seen = server.Requests.Select(r => Traceparent.Parse(r.Traceparent ?? ""))
+                .Where(t => t.Sampled && t.TraceId == traceId).ToList();
+            if (seen.Count == 0)
+                return Task.FromResult(TraceLookup.Missing);
+
+            var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() * 1_000_000L;
+            var spans = seen.Select((t, i) => new TraceSpanDto(
+                traceId, $"000000000000000{i + 1}", t.SpanId, "core-service", "HTTP GET", "server", now, 5.0)).ToList();
+            return Task.FromResult(new TraceLookup(TraceLookupOutcome.Found, spans));
+        }
     }
 
     /// <summary>Loopback HTTP server that remembers the path and <c>traceparent</c> of every request.</summary>

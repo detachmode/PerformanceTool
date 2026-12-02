@@ -99,4 +99,60 @@ public class LoadPlanTests
         entry.BurstsPerMinute = 0;
         Assert.Contains(plan.Validate(Catalog), e => e.Contains("bursts per minute"));
     }
+
+    [Fact]
+    public void SlowThreshold_cascade_and_validation()
+    {
+        var entry = ScenarioRunConfig.CreateFor(Catalog.Find("http-get")!);
+        var plan = new LoadPlan { Scenarios = [entry] };
+
+        // 1. Nothing configured -> automatic (null)
+        Assert.Null(plan.EffectiveThresholdsFor(entry, CallThresholds.None).ResolveMs("GET /items"));
+
+        // 2. Plan setting applies when scenario/code have none
+        plan.SlowThresholdMs = 500;
+        Assert.Equal(500, plan.EffectiveThresholdsFor(entry, CallThresholds.None).ResolveMs("GET /items"));
+
+        // 3. Scenario code default overrides plan setting
+        var codeThresholds = CallThresholds.None
+            .WithDefault(TimeSpan.FromMilliseconds(350))
+            .For("POST /pay", TimeSpan.FromMilliseconds(1200));
+        Assert.Equal(350, plan.EffectiveThresholdsFor(entry, codeThresholds).ResolveMs("GET /items"));
+        Assert.Equal(1200, plan.EffectiveThresholdsFor(entry, codeThresholds).ResolveMs("POST /pay"));
+
+        // 4. Scenario UI setting overrides both code default and plan setting, while preserving per-endpoint code rules
+        entry.SlowThresholdMs = 250;
+        var effective = plan.EffectiveThresholdsFor(entry, codeThresholds);
+        Assert.Equal(250, effective.ResolveMs("GET /items"));
+        Assert.Equal(1200, effective.ResolveMs("POST /pay"));
+
+        // Clone & JSON round-trip preserve both levels
+        var cloned = plan.Clone();
+        Assert.Equal(500, cloned.SlowThresholdMs);
+        Assert.Equal(250, cloned.Scenarios[0].SlowThresholdMs);
+        var roundTrip = JsonSerializer.Deserialize<LoadPlan>(JsonSerializer.Serialize(plan, WebJson), WebJson)!;
+        Assert.Equal(500, roundTrip.SlowThresholdMs);
+        Assert.Equal(250, roundTrip.Scenarios[0].SlowThresholdMs);
+
+        // Validation rejects non-positive or oversized values
+        Assert.Empty(plan.Validate(Catalog));
+        plan.SlowThresholdMs = 0;
+        Assert.Contains(plan.Validate(Catalog), e => e.Contains("Slow threshold"));
+        plan.SlowThresholdMs = 500;
+        entry.SlowThresholdMs = LoadPlan.MaxSlowThresholdMs + 1;
+        Assert.Contains(plan.Validate(Catalog), e => e.Contains("slow threshold"));
+    }
+
+    [Fact]
+    public void CallTypicals_refreshes_median_during_warmup()
+    {
+        var typicals = new CallTypicals();
+        // First sample is unusually fast (20 ms), followed by normal 100 ms samples.
+        typicals.Add("GET /products/{id}", 20);
+        for (var i = 0; i < 4; i++)
+            typicals.Add("GET /products/{id}", 100);
+
+        // At MinSamples (5), median must reflect the actual samples (100 ms), not freeze on sample #1 (20 ms).
+        Assert.Equal(100, typicals.Typical("GET /products/{id}"));
+    }
 }

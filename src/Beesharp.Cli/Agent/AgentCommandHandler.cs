@@ -51,6 +51,8 @@ internal static class AgentCommandHandler
         var token = opts.Token ?? getEnv("BEESHARP_AGENT_TOKEN");
         var createdNew = false;
 
+        var agentLabel = ResolveAgentLabel(opts.Label, getEnv);
+
         if (string.IsNullOrWhiteSpace(sessionId) || string.IsNullOrWhiteSpace(token))
         {
             var isLocal = IsLoopbackUrl(baseUrl);
@@ -59,7 +61,7 @@ internal static class AgentCommandHandler
             {
                 var req = new HttpRequestMessage(HttpMethod.Post, endpoint);
                 if (!isLocal || opts.ReadOnly)
-                    req.Content = JsonContent.Create(new CreateAgentSessionRequest(opts.Label, opts.ReadOnly), options: JsonOpts);
+                    req.Content = JsonContent.Create(new CreateAgentSessionRequest(agentLabel, opts.ReadOnly), options: JsonOpts);
                 return req;
             }, ct);
             var created = await ReadJsonAsync<AgentSessionCreatedDto>(resp, ct);
@@ -69,7 +71,7 @@ internal static class AgentCommandHandler
         }
 
         var connResp = await SendAuthorizedAsync(http, HttpMethod.Post, $"{baseUrl}/api/agent/sessions/{Uri.EscapeDataString(sessionId)}/connect",
-            token, new AgentConnectRequest(opts.Label ?? "CLI agent"), ct);
+            token, new AgentConnectRequest(agentLabel), ct);
         var status = await ReadJsonAsync<AgentSessionStatusDto>(connResp, ct);
 
         SaveProfile(profilePath, new SavedProfile(baseUrl, sessionId, token, LastSeq: 0));
@@ -89,11 +91,29 @@ internal static class AgentCommandHandler
         }
         else
         {
-            output.WriteLine($"Connected to {baseUrl} (session {sessionId}, label: {status.AgentLabel ?? "CLI agent"}).");
+            output.WriteLine($"Connected to {baseUrl} (session {sessionId}, label: {status.AgentLabel ?? agentLabel}).");
             if (createdNew)
                 output.WriteLine($"Open in browser to pair: {baseUrl}/?agentSession={Uri.EscapeDataString(sessionId)}&agentToken={Uri.EscapeDataString(token)}");
         }
         return ExitCodes.Ok;
+    }
+
+    internal static string ResolveAgentLabel(string? explicitLabel, Func<string, string?> getEnv)
+    {
+        if (!string.IsNullOrWhiteSpace(explicitLabel)) return explicitLabel.Trim();
+        var fromEnv = getEnv("BEESHARP_AGENT_LABEL");
+        if (!string.IsNullOrWhiteSpace(fromEnv)) return fromEnv.Trim();
+        if (!string.IsNullOrWhiteSpace(getEnv("ANTIGRAVITY_AGENT")) || !string.IsNullOrWhiteSpace(getEnv("ANTIGRAVITY_CONVERSATION_ID")))
+            return "Antigravity";
+        if (!string.IsNullOrWhiteSpace(getEnv("CLAUDECODE")) || !string.IsNullOrWhiteSpace(getEnv("CLAUDE_CODE")))
+            return "Claude Code";
+        if (!string.IsNullOrWhiteSpace(getEnv("CODEX_CI")) || !string.IsNullOrWhiteSpace(getEnv("CODEX_SANDBOX")) || !string.IsNullOrWhiteSpace(getEnv("CODEX_THREAD_ID")))
+            return "Codex";
+        if (!string.IsNullOrWhiteSpace(getEnv("CURSOR_AGENT")) || !string.IsNullOrWhiteSpace(getEnv("CURSOR_TRACE_ID")))
+            return "Cursor";
+        if (!string.IsNullOrWhiteSpace(getEnv("VSCODE_PID")) || string.Equals(getEnv("TERM_PROGRAM"), "vscode", StringComparison.OrdinalIgnoreCase))
+            return "VS Code";
+        return "CLI agent";
     }
 
     private static async Task<int> WaitOrEventsAsync(

@@ -322,6 +322,7 @@ public sealed class BeesharpApp : IAsyncDisposable
     private readonly string? savedToPath;
     private bool initialized;
     private TracerProvider? tracerProvider;
+    private IDisposable? fallbackSamplerScope;
 
     internal BeesharpApp(
         WebApplication webApplication,
@@ -367,7 +368,9 @@ public sealed class BeesharpApp : IAsyncDisposable
         initialized = true;
 
         // Build the tracer provider now (brain 0063): the web host would start it with its hosted services, a headless run never starts those.
+        // Also apply the fallback sampler so OTEL_TRACES_SAMPLER / OTEL_TRACES_SAMPLER_ARG work even when OTLP export is off (brain 0079).
         tracerProvider = Services.GetService<TracerProvider>();
+        fallbackSamplerScope = TracingRegistration.ApplyFallbackSampler(Services.GetRequiredService<TracingSettings>());
 
         // Fail fast: building the catalog builds every scenario's parameter spec, which throws for unsupported types (brain 0007).
         var catalog = Services.GetRequiredService<ScenarioCatalog>();
@@ -490,7 +493,12 @@ public sealed class BeesharpApp : IAsyncDisposable
 
     /// <summary>Disposes the underlying <see cref="Microsoft.AspNetCore.Builder.WebApplication"/> and its services asynchronously.</summary>
     /// <returns>A <see cref="ValueTask"/> representing the asynchronous dispose operation.</returns>
-    public ValueTask DisposeAsync() => WebApplication.DisposeAsync();
+    public async ValueTask DisposeAsync()
+    {
+        fallbackSamplerScope?.Dispose();
+        fallbackSamplerScope = null;
+        await WebApplication.DisposeAsync();
+    }
 }
 
 internal sealed class RecordingHttpMessageHandlerBuilderFilter : IHttpMessageHandlerBuilderFilter

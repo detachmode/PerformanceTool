@@ -2,6 +2,27 @@
 
 All notable changes to Beesharp are documented here.
 
+## v0.3.1 — 2026-12-02
+
+### Configurable Trace Sampling & Selective Trace Fetching (brain 0079)
+Beesharp now honours standard OpenTelemetry trace sampling settings so you can control cluster-wide trace volume from a single setting while keeping post-run trace fetching accurate:
+
+- **New sampler configuration** (`Tracing:Sampler` / `Tracing:SamplerArg` and `OTEL_TRACES_SAMPLER` / `OTEL_TRACES_SAMPLER_ARG`; `Tracing:*` takes precedence over `OTEL_*`):
+  - Supports `always_on`, `always_off`, `traceidratio`, `parentbased_always_on` (default), `parentbased_always_off`, and `parentbased_traceidratio`.
+  - Setting only `OTEL_TRACES_SAMPLER_ARG` / `Tracing:SamplerArg` (e.g. `0.1` for 10%) defaults to `parentbased_traceidratio`.
+  - Applies both when OTLP export is enabled and when OTLP export is off (via `BeesharpTracing`'s fallback listener).
+- **Non-overriding `PropagationData` fallback:** `BeesharpTracing`'s built-in `ActivityListener` now yields to the OpenTelemetry SDK sampler (`ActivitySamplingResult.PropagationData`) whenever a `TracerProvider` is active, instead of forcing 100% recording. Unsampled bees still propagate a valid W3C `traceparent` with the sampled flag cleared (`0`) so downstream `parentbased_*` services drop them too.
+- **100% hit-rate trace fetching:** Exposed `ActorTrace.IsRecorded` and omitted `TraceId` / `SpanId` on unsampled bees and calls. Background trace fetching (`TraceStore.Url`) skips unsampled bees automatically instead of querying Jaeger for dropped traces, and the UI/CLI no longer display dead trace links.
+
+### Cascading Slowness Thresholds & Plan Setting Tooltips (brain 0078)
+- **Three-level cascading slow-call thresholds:** per-call / per-endpoint rules in code → `ScenarioRunConfig.SlowThresholdMs` (UI & preset) → scenario code default → `LoadPlan.SlowThresholdMs` (UI & preset) → automatic `2× typical` rule, resolved via `LoadPlan.EffectiveThresholdsFor(...)`.
+- **Overview & `/calls` UI:** Added `Slow above` controls for both the load plan (`Run Limits`) and individual scenarios (showing the inherited source: `Code`, `Plan`, or `Auto (2× typical)`), inline `InfoTip` help tooltips shared with CLI `--help` (`PlanSettingHelp`), and target lines on `/calls`.
+- **Warmup median fix:** `CallTypicals.Add` now refreshes the median on every sample while `Count <= 20` instead of freezing samples #5–#10 to sample #1.
+
+### Scenario UI & Agent Bridge Polish
+- **Step click focuses the bee's Steps tab:** Clicking a step name in the Scenario page's left-hand step track now switches the selected bee to the **Steps** tab, expands that step, highlights it, and scrolls it into view (instead of navigating away to `/logs`).
+- **Agent CLI & Spotlight improvements:** `beesharp agent connect` auto-detects the harness label (`Antigravity`, `Claude Code`, `Codex`, `Cursor`, `VS Code`, or `BEESHARP_AGENT_LABEL`); spotlight highlights now auto-select target rows, anchor the popover caret to the element, and render markdown bullet lists.
+
 ## v0.3.0 — 2026-11-29
 
 ### Harness-Agnostic CLI Agent Bridge (brain 0076)

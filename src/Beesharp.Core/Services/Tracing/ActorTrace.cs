@@ -42,6 +42,9 @@ public sealed class ActorTrace : IDisposable
     /// <summary>W3C span ID (16 hex characters) of the actor's root span.</summary>
     public string SpanId => actor.SpanId.ToHexString();
 
+    /// <summary>Whether this actor's trace was sampled (W3C <c>traceparent</c> flag <c>-01</c>). Unsampled traces (<c>-00</c>) are not exported and are skipped by trace fetching.</summary>
+    public bool IsRecorded => actor.Recorded;
+
     /// <summary>Starts the root span of a new trace for one actor. Returns <see langword="null"/> only if span creation is disabled.</summary>
     /// <param name="info">What to say about the actor on its root span.</param>
     /// <returns>The actor's trace, or <see langword="null"/>.</returns>
@@ -55,10 +58,13 @@ public sealed class ActorTrace : IDisposable
         var activity = BeesharpTracing.Source.StartActivity(string.IsNullOrWhiteSpace(info.Name) ? info.ScenarioId : info.Name, ActivityKind.Internal, default(ActivityContext));
         if (activity is null) return null;
 
-        if (info.RunId is { Length: > 0 } runId) activity.SetTag("beesharp.run.id", runId);
-        activity.SetTag("beesharp.scenario.id", info.ScenarioId);
-        activity.SetTag("beesharp.entry.number", info.EntryNumber);
-        activity.SetTag("beesharp.actor.number", info.ActorNumber);
+        if (activity.IsAllDataRequested)
+        {
+            if (info.RunId is { Length: > 0 } runId) activity.SetTag("beesharp.run.id", runId);
+            activity.SetTag("beesharp.scenario.id", info.ScenarioId);
+            activity.SetTag("beesharp.entry.number", info.EntryNumber);
+            activity.SetTag("beesharp.actor.number", info.ActorNumber);
+        }
         return new ActorTrace(activity, info.Steps ?? []);
     }
 
@@ -83,9 +89,12 @@ public sealed class ActorTrace : IDisposable
         var previous = Interlocked.Exchange(ref step, next);
         previous?.Stop();
         if (next is null) return;
-        next.SetTag("beesharp.step.number", stepIndex + 1);
-        next.SetTag("beesharp.step.name", name);
-        next.SetTag("beesharp.step.visit", rep + 1);
+        if (next.IsAllDataRequested)
+        {
+            next.SetTag("beesharp.step.number", stepIndex + 1);
+            next.SetTag("beesharp.step.name", name);
+            next.SetTag("beesharp.step.visit", rep + 1);
+        }
         // Stopping the previous step moved Activity.Current to the actor; the new step becomes current again so plain code in the step sees it.
         Activity.Current = next;
     }
@@ -104,16 +113,19 @@ public sealed class ActorTrace : IDisposable
 
         if (request is not null)
         {
-            span.SetTag("http.request.method", request.Method.Method);
-            if (request.RequestUri is { IsAbsoluteUri: true } uri)
+            if (span.IsAllDataRequested)
             {
-                span.SetTag("server.address", uri.Host);
-                span.SetTag("server.port", uri.Port);
-                span.SetTag("url.scheme", uri.Scheme);
-                span.SetTag("url.path", uri.AbsolutePath);
+                span.SetTag("http.request.method", request.Method.Method);
+                if (request.RequestUri is { IsAbsoluteUri: true } uri)
+                {
+                    span.SetTag("server.address", uri.Host);
+                    span.SetTag("server.port", uri.Port);
+                    span.SetTag("url.scheme", uri.Scheme);
+                    span.SetTag("url.path", uri.AbsolutePath);
+                }
             }
-            // The services under test get the sampled flag and join this trace as children of the call. HttpClient would otherwise invent an
-            // intermediate span of its own that nobody exports, and it does not overwrite a traceparent that is already there.
+            // The services under test get the call span's traceparent (-01 when sampled, -00 when dropped), so parent-based samplers follow Beesharp's
+            // decision. HttpClient would otherwise invent an intermediate span of its own that nobody exports, and it does not overwrite a traceparent that is already there.
             request.Headers.Remove("traceparent");
             request.Headers.TryAddWithoutValidation("traceparent", span.Id);
             request.Headers.Remove("tracestate");
@@ -130,13 +142,14 @@ public sealed class ActorTrace : IDisposable
     public void Complete(bool success, string? error, bool canceled)
     {
         if (Interlocked.Exchange(ref completed, 1) != 0) return;
+        if (!actor.IsAllDataRequested) return;
         var outcome = canceled ? "canceled" : success ? "ok" : "failed";
         actor.SetTag("beesharp.outcome", outcome);
         if (!success)
         {
             actor.SetTag("beesharp.error", error);
             actor.SetStatus(ActivityStatusCode.Error, error);
-            if (Volatile.Read(ref step) is { } open)
+            if (Volatile.Read(ref step) is { IsAllDataRequested: true } open)
                 open.SetStatus(ActivityStatusCode.Error, error);
         }
     }
@@ -166,10 +179,12 @@ internal sealed class CallSpan
 
     public string TraceId => activity.TraceId.ToHexString();
     public string SpanId => activity.SpanId.ToHexString();
+    public bool IsRecorded => activity.Recorded;
 
     /// <summary>Names the span after the call's endpoint and records the outcome. Does not end the span.</summary>
     public void Finish(string endpoint, int? statusCode, string? error)
     {
+        if (!activity.IsAllDataRequested) return;
         activity.DisplayName = endpoint;
         activity.SetTag("beesharp.endpoint", endpoint);
         if (statusCode is { } code) activity.SetTag("http.response.status_code", code);

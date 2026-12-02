@@ -41,24 +41,34 @@ public class TracingExportTests
 
     private sealed class StubHandler : HttpMessageHandler
     {
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
-            Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK));
+        public List<string?> Traceparents { get; } = [];
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            lock (Traceparents)
+                Traceparents.Add(request.Headers.TryGetValues("traceparent", out var v) ? v.Single() : null);
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK));
+        }
     }
 
     private static IConfiguration Config(params (string Key, string Value)[] values) =>
         new ConfigurationBuilder().AddInMemoryCollection(values.ToDictionary(v => v.Key, v => (string?)v.Value)).Build();
 
-    private static async Task<string> PlayActorAsync()
+    private static async Task<(string TraceId, bool IsRecorded, IReadOnlyList<RecordedCall> Calls, IReadOnlyList<string?> Traceparents)> PlayActorDetailedAsync()
     {
         var scenario = new TwoStepScenario();
+        var stub = new StubHandler();
+        var calls = new List<RecordedCall>();
         using var trace = ActorTrace.Start(new ActorTraceInfo("Checkout", "run-1", scenario.Id, 1, 1, scenario.Steps))!;
-        using var http = new HttpClient(new RecordingHttpHandler(new StubHandler()));
-        var ctx = new ScenarioContext(http, trace: trace);
+        using var http = new HttpClient(new RecordingHttpHandler(stub));
+        var ctx = new ScenarioContext(http, callSink: calls.Add, trace: trace);
         using (ctx.Activate())
             await ((IScenario)scenario).ExecuteAsync(new Params(), ctx, CancellationToken.None);
         trace.Complete(true, null, false);
-        return trace.TraceId;
+        return (trace.TraceId, trace.IsRecorded, calls, stub.Traceparents);
     }
+
+    private static async Task<string> PlayActorAsync() => (await PlayActorDetailedAsync()).TraceId;
 
     [Fact]
     public void Export_is_off_by_default_nothing_is_registered()
@@ -133,5 +143,98 @@ public class TracingExportTests
         var exported = new List<Activity>();
         using var tracer = TracingRegistration.BuildBeesharpTracerProvider(TracingSettings.Off, b => b.AddInMemoryExporter(exported));
         Assert.NotNull(tracer);
+    }
+
+    private static bool IsSampledTraceparent(string? header)
+    {
+        Assert.NotNull(header);
+        var parts = header.Split('-');
+        Assert.Equal(4, parts.Length);
+        return (Convert.ToInt32(parts[3], 16) & 1) == 1;
+    }
+
+    [Fact]
+    public async Task Always_off_sampler_exports_nothing_and_propagates_unsampled_traceparent()
+    {
+        var exported = new List<Activity>();
+        var config = Config(("OTEL_TRACES_SAMPLER", "always_off"));
+        var services = new ServiceCollection().AddBeesharpTracing(config, b => b.AddInMemoryExporter(exported));
+        using var provider = services.BuildServiceProvider();
+        using var tracer = provider.GetRequiredService<TracerProvider>();
+
+        var result = await PlayActorDetailedAsync();
+        tracer.ForceFlush();
+
+        Assert.False(result.IsRecorded);
+        Assert.Empty(exported);
+        Assert.Equal(2, result.Traceparents.Count);
+        Assert.All(result.Traceparents, tp =>
+        {
+            Assert.False(IsSampledTraceparent(tp));
+            Assert.Contains(result.TraceId, tp!, StringComparison.Ordinal);
+        });
+        Assert.All(result.Calls, c =>
+        {
+            Assert.Null(c.TraceId);
+            Assert.Null(c.SpanId);
+        });
+    }
+
+    [Fact]
+    public async Task Ratio_sampler_exports_only_sampled_actors_and_propagates_matching_flags()
+    {
+        var exported = new List<Activity>();
+        var config = Config(("OTEL_TRACES_SAMPLER_ARG", "0.3"));
+        var services = new ServiceCollection().AddBeesharpTracing(config, b => b.AddInMemoryExporter(exported));
+        using var provider = services.BuildServiceProvider();
+        using var tracer = provider.GetRequiredService<TracerProvider>();
+
+        var recordedIds = new HashSet<string>();
+        var droppedIds = new HashSet<string>();
+        for (var i = 0; i < 40; i++)
+        {
+            var result = await PlayActorDetailedAsync();
+            if (result.IsRecorded)
+            {
+                recordedIds.Add(result.TraceId);
+                Assert.All(result.Traceparents, tp => Assert.True(IsSampledTraceparent(tp)));
+                Assert.All(result.Calls, c => Assert.Equal(result.TraceId, c.TraceId));
+            }
+            else
+            {
+                droppedIds.Add(result.TraceId);
+                Assert.All(result.Traceparents, tp => Assert.False(IsSampledTraceparent(tp)));
+                Assert.All(result.Calls, c => Assert.Null(c.TraceId));
+            }
+        }
+
+        tracer.ForceFlush();
+        Assert.NotEmpty(recordedIds);
+        Assert.NotEmpty(droppedIds);
+
+        Activity[] spans;
+        lock (exported) spans = exported.ToArray();
+        Assert.Equal(recordedIds.Count * 5, spans.Length);
+        Assert.Equal(recordedIds, spans.Select(s => s.TraceId.ToHexString()).ToHashSet());
+    }
+
+    [Fact]
+    public async Task Fallback_sampler_works_without_an_otel_exporter_and_restores_on_dispose()
+    {
+        var settings = TracingSettings.FromConfiguration(Config(("OTEL_TRACES_SAMPLER", "always_off")));
+        Assert.False(settings.Enabled);
+
+        using (TracingRegistration.ApplyFallbackSampler(settings))
+        {
+            var dropped = await PlayActorDetailedAsync();
+            Assert.False(dropped.IsRecorded);
+            Assert.All(dropped.Traceparents, tp => Assert.False(IsSampledTraceparent(tp)));
+            Assert.All(dropped.Calls, c => Assert.Null(c.TraceId));
+        }
+
+        var restored = await PlayActorDetailedAsync();
+        Assert.True(restored.IsRecorded);
+        Assert.All(restored.Traceparents, tp => Assert.True(IsSampledTraceparent(tp)));
+        Assert.All(restored.Calls, c => Assert.Equal(restored.TraceId, c.TraceId));
     }
 }

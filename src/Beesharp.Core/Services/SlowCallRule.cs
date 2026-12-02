@@ -130,7 +130,7 @@ public sealed class CallTypicals
         s.Values[s.Next] = durationMs;
         s.Next = (s.Next + 1) % Window;
         if (s.Count < Window) s.Count++;
-        if (s.Median is null || ++s.SinceRefresh >= Refresh)
+        if (s.Median is null || s.Count <= 20 || ++s.SinceRefresh >= Refresh)
         {
             s.SinceRefresh = 0;
             var copy = s.Values.AsSpan(0, s.Count).ToArray();

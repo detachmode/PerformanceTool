@@ -138,19 +138,39 @@ beesharp run --preset smoke --duration 30 --progress 0 --json summary.json --exp
 beesharp run --preset ./presets/checkout.json --logs warn --storage memory
 ```
 
-### Sending traces to a collector (brain 0063)
+### Plan & preset settings
 
-Every bee is the root of its own trace and every call carries a sampled `traceparent`, whatever you configure; the
-trace IDs are stored with the run. To also **export** the bees' spans (bee → step → call) over OTLP, set the standard
-OpenTelemetry environment variables; without an endpoint nothing is exported:
+The same descriptions shown in the UI info tooltips (`ⓘ`) are also printed by `beesharp run --help`:
+
+| Preset field | Meaning |
+|---|---|
+| `slowThresholdMs` | Plan-wide slow threshold in ms applied **per individual call** (not to total step or bee duration). Cascade: per-call / per-endpoint rules in code > scenario setting > scenario code default > plan setting > automatic (2× typical). |
+| `scenarios[].slowThresholdMs` | Overrides the plan slow-call threshold and scenario code default for calls in this scenario (applies per call, not to total step or bee duration). Per-call / per-endpoint rules in code still take precedence. |
+| `maxConcurrency` | Caps how many bees may run concurrently across the plan (`0` = unlimited). Excess arrivals are dropped instead of queuing. |
+| `scenarios[].maxInFlight` | Caps concurrent bees in flight for this scenario alone, overriding the plan cap. |
+| `scenarios[].pattern` | `Linear` spreads bees evenly at a steady rate per minute; `Bursts` starts groups of bees together at regular intervals. |
+| `preflightScriptId` | Runs once before any scenario starts to seed data, authenticate, or populate the shared run bag; failure stops the run before scenarios start. |
+| `shutdownScriptId` | Always runs at the end of a run (after completion, Stop, or failed preflight) to clean up test data or inspect the run bag. |
+
+### Sending traces to a collector (brain 0063, 0079)
+
+Every bee is the root of its own trace and every call carries a W3C `traceparent` (sampled by default; configurable via
+`OTEL_TRACES_SAMPLER` and `OTEL_TRACES_SAMPLER_ARG`), whatever you configure; sampled trace IDs are stored with the run.
+To also **export** the bees' spans (bee → step → call) over OTLP, set the standard OpenTelemetry environment variables;
+without an endpoint nothing is exported:
 
 ```bash
 OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318 beesharp run --preset smoke        # http/protobuf (default)
 OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4317 OTEL_EXPORTER_OTLP_PROTOCOL=grpc beesharp run --preset smoke
+OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318 OTEL_TRACES_SAMPLER_ARG=0.1 beesharp run --preset smoke   # sample 10%
 ```
 
-`OTEL_SERVICE_NAME` (default `beesharp`) names the service. A bad endpoint or protocol exits with code 2. The spans
-are flushed when the run ends; a collector that is down costs at most 3 seconds there and never fails the run.
+`OTEL_SERVICE_NAME` (default `beesharp`) names the service. `OTEL_TRACES_SAMPLER` (`always_on`, `always_off`,
+`traceidratio`, `parentbased_always_on`, `parentbased_always_off`, `parentbased_traceidratio`) and
+`OTEL_TRACES_SAMPLER_ARG` (`0.0`..`1.0`; setting only the arg defaults to `parentbased_traceidratio`) control trace
+sampling even when OTLP export is off — unsampled bees propagate `traceparent` with the sampled bit cleared and are
+skipped by post-run trace fetching. A bad endpoint, protocol, sampler, or ratio exits with code 2. The spans are flushed
+when the run ends; a collector that is down costs at most 3 seconds there and never fails the run.
 `examples/tracing/` has a ready-made collector with Jaeger and Elastic.
 
 To also **fetch** the services' traces back into the run (for `runs trace` and `runs hotspots`), name the trace store in the
@@ -409,6 +429,8 @@ does not have it: services not instrumented, sampled out, or exporting elsewhere
 | `OTEL_EXPORTER_OTLP_PROTOCOL` | `run` | `http/protobuf` (default, port 4318) or `grpc` (port 4317). |
 | `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` | `run` | Traces endpoint used exactly as written (instead of `OTEL_EXPORTER_OTLP_ENDPOINT` + `/v1/traces`). |
 | `OTEL_SERVICE_NAME` | `run` | `service.name` of the exported spans (default `beesharp`). |
+| `OTEL_TRACES_SAMPLER` | `run` | Trace sampler: `always_on`, `always_off`, `traceidratio`, `parentbased_always_on` (default), `parentbased_always_off`, `parentbased_traceidratio`. |
+| `OTEL_TRACES_SAMPLER_ARG` | `run` | Sampling ratio in `0.0`..`1.0` (e.g. `0.1` for 10%). Setting only this variable defaults the sampler to `parentbased_traceidratio`. |
 | `OTEL_SDK_DISABLED` | `run` | `true` turns the export off even with an endpoint. |
 
 ## Exit codes

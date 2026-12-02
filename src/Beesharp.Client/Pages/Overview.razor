@@ -296,6 +296,10 @@
                         <span>Max in-flight</span>
                         <b>@(plan.MaxConcurrency > 0 ? plan.MaxConcurrency.ToString(System.Globalization.CultureInfo.InvariantCulture) : "Unlimited")</b>
                     </button>
+                    <button type="button" class="pe-plan-pill @(isPlanSelected ? "active" : "")" disabled="@locked" @onclick="SelectPlan" title="Configure plan-wide slow-call threshold">
+                        <span>Slow above</span>
+                        <b>@(plan.SlowThresholdMs is > 0 ? Format.Ms(plan.SlowThresholdMs.Value) : "Auto")</b>
+                    </button>
                     @if (!DataMode.IsFakeMode)
                     {
                         <button type="button" class="pe-plan-pill @(isPlanSelected ? "active" : "")" disabled="@locked" @onclick="SelectPlan" title="Configure preflight script">
@@ -337,7 +341,7 @@
                         </div>
                     </div>
                     <div class="pe-row">
-                        <label class="pe-lbl" for="plan-cap-toggle">Max in-flight</label>
+                        <label class="pe-lbl" for="plan-cap-toggle">Max in-flight <InfoTip Text="@PlanSettingHelp.MaxInFlightPlan" AriaLabel="About plan max in-flight" /></label>
                         <div class="pe-ctl">
                             <button id="plan-cap-toggle" type="button" role="switch" aria-checked="@Aria.Bool(plan.MaxConcurrency > 0)"
                                     class="toggle @(plan.MaxConcurrency > 0 ? "on" : "")" disabled="@locked" @onclick="TogglePlanMaxInFlight">
@@ -361,6 +365,31 @@
                             </div>
                         </div>
                     }
+                    <div class="pe-row">
+                        <label class="pe-lbl" for="plan-slow-toggle">Slow above <InfoTip Text="@PlanSettingHelp.SlowThresholdPlan" AriaLabel="About plan slow threshold" /></label>
+                        <div class="pe-ctl">
+                            <button id="plan-slow-toggle" type="button" role="switch" aria-checked="@Aria.Bool(plan.SlowThresholdMs is > 0)"
+                                    class="toggle @(plan.SlowThresholdMs is > 0 ? "on" : "")" disabled="@locked" @onclick="TogglePlanSlowThreshold">
+                                <span class="knob"></span>
+                            </button>
+                            <span class="muted mono pe-toggle-lbl">@(plan.SlowThresholdMs is > 0 ? Format.Ms(plan.SlowThresholdMs.Value) : "Auto (2× typical)")</span>
+                        </div>
+                    </div>
+                    @if (plan.SlowThresholdMs is > 0)
+                    {
+                        <div class="pe-row">
+                            <label class="pe-lbl" for="plan-slow-num">Threshold (ms)</label>
+                            <div class="pe-ctl">
+                                <div class="slider with-input pe-slider">
+                                    <input id="plan-slow-range" type="range" min="10" max="5000" step="10" value="@Math.Clamp((int)Math.Round(plan.SlowThresholdMs.Value), 10, 5000)"
+                                           aria-label="Plan slow threshold slider" disabled="@locked"
+                                           @oninput="e => { SetPlanSlowThreshold(e); Committed(); }" />
+                                    <input id="plan-slow-num" class="slider-num" type="number" inputmode="numeric" min="1" max="300000" step="10" value="@((int)Math.Round(plan.SlowThresholdMs.Value))"
+                                           aria-label="Plan slow threshold in milliseconds" @oninput="SetPlanSlowThreshold" @onchange="Committed" disabled="@locked" />
+                                </div>
+                            </div>
+                        </div>
+                    }
                 </div>
 
                 @if (!DataMode.IsFakeMode)
@@ -368,7 +397,7 @@
                     <div class="pe-sec-head"><span>Lifecycle Programs</span></div>
                     <div class="pe-param-list">
                         <div class="pe-row">
-                            <label class="pe-lbl" for="plan-pf-sel">Preflight (.cs)</label>
+                            <label class="pe-lbl" for="plan-pf-sel">Preflight (.cs) <InfoTip Text="@PlanSettingHelp.Preflight" AriaLabel="About preflight program" /></label>
                             <div class="pe-ctl">
                                 <select id="plan-pf-sel" value="@(plan.PreflightScriptId ?? "")" disabled="@locked"
                                         @onchange="e => { plan.PreflightScriptId = string.IsNullOrWhiteSpace(e.Value?.ToString()) ? null : e.Value.ToString(); Committed(); Edited(); }">
@@ -381,7 +410,7 @@
                             </div>
                         </div>
                         <div class="pe-row">
-                            <label class="pe-lbl" for="plan-sd-sel">Shutdown (.cs)</label>
+                            <label class="pe-lbl" for="plan-sd-sel">Shutdown (.cs) <InfoTip Text="@PlanSettingHelp.Shutdown" AriaLabel="About shutdown program" /></label>
                             <div class="pe-ctl">
                                 <select id="plan-sd-sel" value="@(plan.ShutdownScriptId ?? "")" disabled="@locked"
                                         @onchange="e => { plan.ShutdownScriptId = string.IsNullOrWhiteSpace(e.Value?.ToString()) ? null : e.Value.ToString(); Committed(); Edited(); }">
@@ -447,7 +476,7 @@
                                         </div>
                                     </div>
                                     <div class="pe-row">
-                                        <label class="pe-lbl" id="pattern-label">Pattern</label>
+                                        <label class="pe-lbl" id="pattern-label">Pattern <InfoTip Text="@PlanSettingHelp.SpawningPattern" AriaLabel="About spawning pattern" /></label>
                                         <div class="pe-ctl">
                                             <div class="seg" role="group" aria-labelledby="pattern-label" title="Linear: bees start evenly. Bursts: several bees start at once, now and then.">
                                                 <button type="button" class="@(c.Pattern == SpawningPattern.Linear ? "on" : "")" aria-pressed="@Aria.Bool(c.Pattern == SpawningPattern.Linear)" disabled="@locked" @onclick="() => SetPattern(SpawningPattern.Linear)">Linear</button>
@@ -498,7 +527,7 @@
                                         </div>
                                     }
                                     <div class="pe-row">
-                                        <label class="pe-lbl" for="entry-cap-toggle">Max in-flight</label>
+                                        <label class="pe-lbl" for="entry-cap-toggle">Max in-flight <InfoTip Text="@PlanSettingHelp.MaxInFlightScenario" AriaLabel="About scenario max in-flight" /></label>
                                         <div class="pe-ctl">
                                             <button id="entry-cap-toggle" type="button" role="switch" aria-checked="@Aria.Bool(c.MaxInFlight is > 0)"
                                                     class="toggle @(c.MaxInFlight is > 0 ? "on" : "")" disabled="@locked" @onclick="ToggleEntryMaxInFlight">
@@ -522,6 +551,38 @@
                                             </div>
                                         </div>
                                     }
+                                    @{
+                                        var inheritedSlowLabel = scenario.SlowThresholds.Default is { } codeDef
+                                            ? $"Code ({Format.Ms(codeDef.TotalMilliseconds)})"
+                                            : plan.SlowThresholdMs is > 0
+                                                ? $"Plan ({Format.Ms(plan.SlowThresholdMs.Value)})"
+                                                : "Auto (2× typical)";
+                                    }
+                                    <div class="pe-row">
+                                        <label class="pe-lbl" for="entry-slow-toggle">Slow above <InfoTip Text="@PlanSettingHelp.SlowThresholdScenario" AriaLabel="About scenario slow threshold" /></label>
+                                        <div class="pe-ctl">
+                                            <button id="entry-slow-toggle" type="button" role="switch" aria-checked="@Aria.Bool(c.SlowThresholdMs is > 0)"
+                                                    class="toggle @(c.SlowThresholdMs is > 0 ? "on" : "")" disabled="@locked" @onclick="ToggleEntrySlowThreshold">
+                                                <span class="knob"></span>
+                                            </button>
+                                            <span class="muted mono pe-toggle-lbl">@(c.SlowThresholdMs is > 0 ? Format.Ms(c.SlowThresholdMs.Value) : inheritedSlowLabel)</span>
+                                        </div>
+                                    </div>
+                                    @if (c.SlowThresholdMs is > 0)
+                                    {
+                                        <div class="pe-row @(cfgErr!.SlowThreshold is null ? "" : "is-invalid")">
+                                            <label class="pe-lbl" for="entry-slow-num">Threshold (ms)</label>
+                                            <div class="pe-ctl">
+                                                <div class="slider with-input pe-slider">
+                                                    <input id="entry-slow-range" type="range" min="10" max="5000" step="10" value="@Math.Clamp((int)Math.Round(c.SlowThresholdMs.Value), 10, 5000)"
+                                                           aria-label="Scenario slow threshold slider" disabled="@locked"
+                                                           @oninput="e => { SetEntrySlowThreshold(e); Committed(); }" />
+                                                    <input id="entry-slow-num" class="slider-num" type="number" inputmode="numeric" min="1" max="300000" step="10" value="@((int)Math.Round(c.SlowThresholdMs.Value))"
+                                                           aria-label="Scenario slow threshold in milliseconds" @oninput="SetEntrySlowThreshold" @onchange="Committed" disabled="@locked" aria-invalid="@Aria.Bool(cfgErr.SlowThreshold is not null)" />
+                                                </div>
+                                            </div>
+                                        </div>
+                                    }
                                 </div>
                                 @if (c.Pattern == SpawningPattern.Bursts && (cfgErr!.Burst is not null || cfgErr.BurstRate is not null))
                                 {
@@ -540,6 +601,12 @@
                                 {
                                     <div class="ed-sched-errors">
                                         <small class="field-error" role="alert">@cfgErr.MaxInFlight</small>
+                                    </div>
+                                }
+                                @if (cfgErr!.SlowThreshold is not null)
+                                {
+                                    <div class="ed-sched-errors">
+                                        <small class="field-error" role="alert">@cfgErr.SlowThreshold</small>
                                     </div>
                                 }
 
@@ -794,9 +861,9 @@
 </div>
 
 @code {
-    private sealed record EntryProblems(string? Rate, string? Burst, string? BurstRate, string? MaxInFlight, Dictionary<string, List<string>> Fields)
+    private sealed record EntryProblems(string? Rate, string? Burst, string? BurstRate, string? MaxInFlight, string? SlowThreshold, Dictionary<string, List<string>> Fields)
     {
-        public int Count => (Rate is null ? 0 : 1) + (Burst is null ? 0 : 1) + (BurstRate is null ? 0 : 1) + (MaxInFlight is null ? 0 : 1) + Fields.Count;
+        public int Count => (Rate is null ? 0 : 1) + (Burst is null ? 0 : 1) + (BurstRate is null ? 0 : 1) + (MaxInFlight is null ? 0 : 1) + (SlowThreshold is null ? 0 : 1) + Fields.Count;
     }
 
     private static readonly ScenarioView Empty = new(0, 0, 0, 0, 0, 0);
@@ -821,6 +888,8 @@
     private int selected = -1;
     private int lastPlanMaxInFlight = 50;
     private int lastEntryMaxInFlight = 50;
+    private double lastPlanSlowMs = 500;
+    private double lastEntrySlowMs = 500;
     private bool editSheetFull;
     private bool addOpen;
     private int? inspectEntry;
@@ -1059,6 +1128,60 @@
         Edited();
     }
 
+    private void TogglePlanSlowThreshold()
+    {
+        if (Sim.Plan.SlowThresholdMs is > 0)
+        {
+            lastPlanSlowMs = Sim.Plan.SlowThresholdMs.Value;
+            Sim.Plan.SlowThresholdMs = null;
+        }
+        else
+        {
+            Sim.Plan.SlowThresholdMs = Math.Clamp(lastPlanSlowMs, 1, LoadPlan.MaxSlowThresholdMs);
+        }
+        Committed();
+        Edited();
+    }
+
+    private void SetPlanSlowThreshold(ChangeEventArgs e)
+    {
+        if (double.TryParse(e.Value?.ToString(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var v) && v >= 1)
+        {
+            Sim.Plan.SlowThresholdMs = Math.Clamp(v, 1, LoadPlan.MaxSlowThresholdMs);
+            lastPlanSlowMs = Sim.Plan.SlowThresholdMs.Value;
+        }
+        Edited();
+    }
+
+    private void ToggleEntrySlowThreshold()
+    {
+        if (selected < 0 || selected >= Sim.Plan.Scenarios.Count) return;
+        var entry = Sim.Plan.Scenarios[selected];
+        if (entry.SlowThresholdMs is > 0)
+        {
+            lastEntrySlowMs = entry.SlowThresholdMs.Value;
+            entry.SlowThresholdMs = null;
+        }
+        else
+        {
+            var fallback = Sim.Plan.SlowThresholdMs is > 0 ? Sim.Plan.SlowThresholdMs.Value : lastEntrySlowMs;
+            entry.SlowThresholdMs = Math.Clamp(fallback, 1, LoadPlan.MaxSlowThresholdMs);
+        }
+        Committed();
+        Edited();
+    }
+
+    private void SetEntrySlowThreshold(ChangeEventArgs e)
+    {
+        if (selected < 0 || selected >= Sim.Plan.Scenarios.Count) return;
+        if (double.TryParse(e.Value?.ToString(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var v) && v >= 1)
+        {
+            Sim.Plan.Scenarios[selected].SlowThresholdMs = Math.Clamp(v, 1, LoadPlan.MaxSlowThresholdMs);
+            lastEntrySlowMs = Sim.Plan.Scenarios[selected].SlowThresholdMs!.Value;
+        }
+        Edited();
+    }
+
     private void ResetErrors() { snapFor = null; snap = null; planSnap = null; debounce?.Cancel(); }
 
     private EntryProblems ShownErrors(ScenarioRunConfig c)
@@ -1151,7 +1274,7 @@
 
     private EntryProblems EntryErrors(ScenarioRunConfig c)
     {
-        string? rate = null, burst = null, burstRate = null, maxInFlight = null;
+        string? rate = null, burst = null, burstRate = null, maxInFlight = null, slowThreshold = null;
         if (c.Pattern == SpawningPattern.Bursts)
         {
             if (c.BeesPerBurst is < 1 or > LoadPlan.MaxBeesPerBurst) burst = $"Bees per burst: between 1 and {LoadPlan.MaxBeesPerBurst:N0}.";
@@ -1162,8 +1285,10 @@
             rate = $"Between 0 and {LoadPlan.MaxRatePerMinute:N0} per minute.";
         if (c.MaxInFlight is < 1 or > 1000)
             maxInFlight = "Max in-flight: between 1 and 1000.";
+        if (c.SlowThresholdMs is { } st && (st <= 0 || st > LoadPlan.MaxSlowThresholdMs || double.IsNaN(st)))
+            slowThreshold = $"Slow threshold: between 1 ms and {LoadPlan.MaxSlowThresholdMs:N0} ms.";
         var fields = Catalog.Find(c.ScenarioId) is { } sc ? sc.Spec.ValidateByField(c.Parameters) : new Dictionary<string, List<string>>();
-        return new(rate, burst, burstRate, maxInFlight, fields);
+        return new(rate, burst, burstRate, maxInFlight, slowThreshold, fields);
     }
 
     private void Add(IScenario scenario)

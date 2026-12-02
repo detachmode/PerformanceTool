@@ -18,7 +18,8 @@
         var canOpen = step.HasCalls || hasLogs || step.State == StepState.Current;
         var defaultOpen = DefaultExpanded || (step.State == StepState.Current && (hasLogs || LiveLogs is not null)) || (step.State == StepState.Failed && hasLogs);
         var open = canOpen && (toggled.Contains(row) ? !defaultOpen : defaultOpen);
-        <li class="stp @Css(step)">
+        var isFocused = focusedStep == step.Index;
+        <li class="stp @Css(step) @(isFocused ? "focused" : "")" data-step-index="@step.Index">
             <span class="stp-dot" aria-hidden="true">
                 @if (step.State == StepState.Current)
                 {
@@ -158,10 +159,16 @@
     [Parameter] public string AriaLabel { get; set; } = "Steps";
     /// <summary>Optional callback when a call row is clicked (e.g. to open it on the Calls page).</summary>
     [Parameter] public EventCallback<FakeCall> OnCallClick { get; set; }
+    /// <summary>Step index (0-based) to expand and highlight when clicked from the scenario's left-hand step list.</summary>
+    [Parameter] public int? FocusStep { get; set; }
+    /// <summary>Incremented each time the user clicks a step in the scenario's left-hand step list.</summary>
+    [Parameter] public int FocusStepVersion { get; set; }
 
     private readonly HashSet<int> toggled = [];
     private bool showPending;
     private int lastResetKey;
+    private int lastFocusStepVersion;
+    private int? focusedStep;
 
     protected override void OnParametersSet()
     {
@@ -169,6 +176,26 @@
         {
             lastResetKey = ResetKey;
             toggled.Clear();
+        }
+        if (FocusStepVersion != lastFocusStepVersion)
+        {
+            lastFocusStepVersion = FocusStepVersion;
+            focusedStep = FocusStep;
+            if (FocusStep is { } fs)
+            {
+                for (var row = 0; row < Steps.Count; row++)
+                {
+                    var step = Steps[row];
+                    if (step.Index != fs) continue;
+                    if (step.State == StepState.Pending) showPending = true;
+                    var hasLogs = LogsFor(step).Count > 0 || LiveLogsFor(step).Count > 0;
+                    var canOpen = step.HasCalls || hasLogs || step.State == StepState.Current;
+                    if (!canOpen) continue;
+                    var defaultOpen = DefaultExpanded || (step.State == StepState.Current && (hasLogs || LiveLogs is not null)) || (step.State == StepState.Failed && hasLogs);
+                    if (defaultOpen) toggled.Remove(row);
+                    else toggled.Add(row);
+                }
+            }
         }
     }
 

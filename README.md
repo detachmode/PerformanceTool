@@ -42,6 +42,8 @@ services:
       # Storage__MaxSizeMb: 512
       # Optional: send the actors' traces (actor, step and call spans) to an OpenTelemetry collector. Off without it.
       # Tracing__OtlpEndpoint: http://otel-collector:4318   # http/protobuf; for gRPC use :4317 and Tracing__Protocol: grpc
+      # Optional: control cluster-wide trace sampling (e.g. 0.1 = 10% via parentbased_traceidratio; also works without OTLP export).
+      # OTEL_TRACES_SAMPLER_ARG: "0.1"
       # Optional: keep runs in memory only (nothing written to /app/data).
       # Storage__Provider: Memory
 

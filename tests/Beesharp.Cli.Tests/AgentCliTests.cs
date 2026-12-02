@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Beesharp.Cli.Agent;
 using Beesharp.Services;
 
 namespace Beesharp.Cli.Tests;
@@ -75,6 +76,19 @@ public sealed class AgentCliTests
         {
             try { if (File.Exists(profilePath)) File.Delete(profilePath); } catch { }
         }
+    }
+
+    [Fact]
+    public void ResolveAgentLabel_detects_harness_from_environment_and_respects_explicit_override()
+    {
+        Assert.Equal("Custom", AgentCommandHandler.ResolveAgentLabel("Custom", _ => "1"));
+        Assert.Equal("MyEnv", AgentCommandHandler.ResolveAgentLabel(null, k => k == "BEESHARP_AGENT_LABEL" ? "MyEnv" : null));
+        Assert.Equal("Antigravity", AgentCommandHandler.ResolveAgentLabel(null, k => k == "ANTIGRAVITY_AGENT" ? "1" : null));
+        Assert.Equal("Claude Code", AgentCommandHandler.ResolveAgentLabel(null, k => k == "CLAUDECODE" ? "1" : null));
+        Assert.Equal("Codex", AgentCommandHandler.ResolveAgentLabel(null, k => k == "CODEX_THREAD_ID" ? "abc" : null));
+        Assert.Equal("Cursor", AgentCommandHandler.ResolveAgentLabel(null, k => k == "CURSOR_AGENT" ? "1" : null));
+        Assert.Equal("VS Code", AgentCommandHandler.ResolveAgentLabel(null, k => k == "VSCODE_PID" ? "1234" : null));
+        Assert.Equal("CLI agent", AgentCommandHandler.ResolveAgentLabel(null, _ => null));
     }
 
     private static async Task<(int Exit, string Out, string Err)> RunCliAsync(string[] args, HttpMessageHandler handler)

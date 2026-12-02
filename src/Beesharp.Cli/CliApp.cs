@@ -131,6 +131,7 @@ public static class CliApp
         TracingSettings tracing;
         try { tracing = TracingSettings.FromConfiguration(new ConfigurationBuilder().AddEnvironmentVariables().Build()); }
         catch (InvalidOperationException ex) { throw new CouldNotRunException(ex.Message); }
+        using var sampling = TracingRegistration.ApplyFallbackSampler(tracing);
         using var tracer = TracingRegistration.BuildBeesharpTracerProvider(tracing);
         try
         {

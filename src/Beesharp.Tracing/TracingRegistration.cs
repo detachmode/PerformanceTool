@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using OpenTelemetry;
@@ -8,14 +9,15 @@ using OpenTelemetry.Trace;
 namespace Beesharp.Services.Tracing;
 
 /// <summary>
-/// Registers the OpenTelemetry SDK for Beesharp's own spans (brain 0063). Beesharp's spans are the actor, step and call spans of <see cref="BeesharpTracing.Source"/> and nothing else:
-/// no ASP.NET Core or HttpClient instrumentation, so Beesharp's own traffic (UI, REST API, assistant) is never exported. The sampler is always on.
+/// Registers the OpenTelemetry SDK for Beesharp's own spans (brain 0063, 0079). Beesharp's spans are the actor, step and call spans of <see cref="BeesharpTracing.Source"/> and nothing else:
+/// no ASP.NET Core or HttpClient instrumentation, so Beesharp's own traffic (UI, REST API, assistant) is never exported. Sampling honours <c>Tracing:Sampler</c>/<c>Tracing:SamplerArg</c>
+/// and the standard <c>OTEL_TRACES_SAMPLER</c>/<c>OTEL_TRACES_SAMPLER_ARG</c> environment variables.
 /// </summary>
 public static class TracingRegistration
 {
     /// <summary>
     /// Adds the OpenTelemetry tracer provider to a host. <b>Registers nothing while export is off</b> (no endpoint configured) and nobody passes <paramref name="configure"/>:
-    /// a plain Beesharp then pays only for the always-on listener of <see cref="BeesharpTracing"/>.
+    /// a plain Beesharp then pays only for the fallback listener of <see cref="BeesharpTracing"/>.
     /// </summary>
     /// <param name="services">The host's services.</param>
     /// <param name="configuration">The host's configuration, see <see cref="TracingSettings.FromConfiguration"/>.</param>
@@ -47,12 +49,27 @@ public static class TracingRegistration
         return builder.Build();
     }
 
+    /// <summary>
+    /// Applies the configured sampler to <see cref="BeesharpTracing"/>'s fallback listener so sampling works even when OTLP export is off
+    /// (no <see cref="TracerProvider"/> registered). Dispose the returned handle when the host or CLI command finishes.
+    /// </summary>
+    /// <param name="settings">The resolved tracing settings.</param>
+    /// <returns>A handle whose disposal restores the previous fallback sampler.</returns>
+    public static IDisposable ApplyFallbackSampler(TracingSettings settings)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        return settings.EffectiveSampler == TraceSamplerConfig.Default
+            ? NoopDisposable.Instance
+            : BeesharpTracing.UseFallbackSampler(settings.EffectiveSampler);
+    }
+
     private static void Configure(TracerProviderBuilder builder, TracingSettings settings, Action<TracerProviderBuilder>? configure)
     {
         builder
             .ConfigureResource(resource => resource.AddService(settings.ServiceName))
             .AddSource(BeesharpTracing.SourceName)
-            .SetSampler(new AlwaysOnSampler());
+            .SetSampler(BuildSampler(settings.EffectiveSampler))
+            .AddProcessor(new ExternalSamplerScopeProcessor(BeesharpTracing.UseExternalSampler()));
 
         if (settings.OtlpEndpoint is { } endpoint)
         {
@@ -75,5 +92,31 @@ public static class TracingRegistration
         }
 
         configure?.Invoke(builder);
+    }
+
+    private static Sampler BuildSampler(TraceSamplerConfig config) => config.Kind switch
+    {
+        TraceSamplerKind.AlwaysOn => new AlwaysOnSampler(),
+        TraceSamplerKind.AlwaysOff => new AlwaysOffSampler(),
+        TraceSamplerKind.TraceIdRatio => new TraceIdRatioBasedSampler(config.Ratio),
+        TraceSamplerKind.ParentBasedAlwaysOn => new ParentBasedSampler(new AlwaysOnSampler()),
+        TraceSamplerKind.ParentBasedAlwaysOff => new ParentBasedSampler(new AlwaysOffSampler()),
+        TraceSamplerKind.ParentBasedTraceIdRatio => new ParentBasedSampler(new TraceIdRatioBasedSampler(config.Ratio)),
+        _ => new ParentBasedSampler(new AlwaysOnSampler()),
+    };
+
+    private sealed class ExternalSamplerScopeProcessor(IDisposable scope) : BaseProcessor<Activity>
+    {
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing) scope.Dispose();
+            base.Dispose(disposing);
+        }
+    }
+
+    private sealed class NoopDisposable : IDisposable
+    {
+        public static NoopDisposable Instance { get; } = new();
+        public void Dispose() { }
     }
 }

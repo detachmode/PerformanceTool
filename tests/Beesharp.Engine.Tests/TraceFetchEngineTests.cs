@@ -7,6 +7,7 @@ using Beesharp.Services.TraceStore;
 namespace Beesharp.Engine.Tests;
 
 /// <summary>The background trace fetch inside a run (brain 0065): traces land in the run, the log says what happens, and the run itself never notices the trace store.</summary>
+[Collection("Tracing")]
 public sealed class TraceFetchEngineTests
 {
     public sealed class P
