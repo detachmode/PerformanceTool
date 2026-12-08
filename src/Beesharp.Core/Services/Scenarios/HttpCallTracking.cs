@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Diagnostics.Tracing;
 using System.Reflection;
 using Beesharp.Services.Tracing;
 
@@ -98,8 +99,6 @@ public sealed class RecordingHttpHandler : DelegatingHandler
         var step = Math.Max(0, ctx.CurrentStep);
         var rep = ctx.CurrentRep;
         var scope = ctx.CurrentCallScope;
-        var sw = Stopwatch.StartNew();
-
         var measureSplit = ctx.MeasureHttpTimingSplit
             || (request.Options.TryGetValue(HttpRequestCallExtensions.TimingSplitKey, out var reqSplit) && reqSplit);
 
@@ -107,38 +106,49 @@ public sealed class RecordingHttpHandler : DelegatingHandler
         // The call's span (brain 0063): a child of the current step or actor span. Its traceparent goes on the request here, so it reaches
         // the service whatever handler sits below (also a mock primary handler) and HttpClient does not invent a span of its own.
         var span = ctx.BeginHttpCallSpan(request, makeCurrent: true);
+        var prevWireScope = HttpWireTimingTracker.PushScope(out var wireScope);
+        long startTimestamp = 0;
+        var completedNormally = false;
         try
         {
-            var response = await base.SendAsync(request, cancellationToken);
+            startTimestamp = Stopwatch.GetTimestamp();
+            var response = await base.SendAsync(request, cancellationToken).ConfigureAwait(false);
             double? ttfbMs = null;
             double? responseReadMs = null;
+            double durationMs;
             if (measureSplit)
             {
-                ttfbMs = sw.Elapsed.TotalMilliseconds;
-                await response.Content.LoadIntoBufferAsync(cancellationToken);
-                sw.Stop();
-                responseReadMs = Math.Max(0, sw.Elapsed.TotalMilliseconds - ttfbMs.Value);
+                var ttfbTimestamp = Stopwatch.GetTimestamp();
+                await response.Content.LoadIntoBufferAsync(cancellationToken).ConfigureAwait(false);
+                var endTimestamp = Stopwatch.GetTimestamp();
+                wireScope.TryGetSplitMs(startTimestamp, ttfbTimestamp, endTimestamp, out var ttfb, out var read, out durationMs);
+                ttfbMs = ttfb;
+                responseReadMs = read;
             }
             else
             {
-                sw.Stop();
+                var endTimestamp = Stopwatch.GetTimestamp();
+                wireScope.TryGetDurationMs(startTimestamp, endTimestamp, out durationMs);
             }
 
+            completedNormally = true;
             var bytes = response.Content.Headers.ContentLength ?? 0;
             var status = (int)response.StatusCode;
             var error = status >= 400 ? $"HTTP {status}" : null;
-            ctx.RecordHttpRequest(request, offsetMs, sw.Elapsed.TotalMilliseconds, status, bytes, error, step, rep, scope, response, ttfbMs, responseReadMs, span);
+            ctx.RecordHttpRequest(request, offsetMs, durationMs, status, bytes, error, step, rep, scope, response, ttfbMs, responseReadMs, span);
             return response;
         }
         catch (Exception ex)
         {
-            sw.Stop();
+            var endTimestamp = Stopwatch.GetTimestamp();
+            wireScope.TryGetDurationMs(startTimestamp, endTimestamp, out var durationMs);
             var error = ex is OperationCanceledException && ctx.IsRunStopped ? ExecutionResult.CanceledError : ex.Message;
-            ctx.RecordHttpRequest(request, offsetMs, sw.Elapsed.TotalMilliseconds, null, 0, error, step, rep, scope, span: span);
+            ctx.RecordHttpRequest(request, offsetMs, durationMs, null, 0, error, step, rep, scope, span: span);
             throw;
         }
         finally
         {
+            HttpWireTimingTracker.PopScope(wireScope, prevWireScope, returnToPool: completedNormally);
             span?.Stop();
             request.Options.Set(HttpRequestCallExtensions.RecordedKey, false);
         }
@@ -165,15 +175,17 @@ internal static class HttpCallDiagnosticTracker
     private static readonly List<IDisposable> listenerSubs = [];
     private static readonly Lock subLock = new();
 
-    private sealed class PendingCall(ScenarioContext context, double offsetMs, long startTimestamp, int step, int rep, CallScopeOverride? scope)
+    private sealed class PendingCall(ScenarioContext context, double offsetMs, int step, int rep, CallScopeOverride? scope)
     {
         public ScenarioContext Context { get; } = context;
         public double OffsetMs { get; } = offsetMs;
-        public long StartTimestamp { get; } = startTimestamp;
+        public long StartTimestamp { get; set; }
         public int Step { get; } = step;
         public int Rep { get; } = rep;
         public CallScopeOverride? Scope { get; } = scope;
         public CallSpan? Span { get; set; }
+        public HttpWireTimingTracker.WireTimingScope? WireScope { get; set; }
+        public HttpWireTimingTracker.WireTimingScope? PrevWireScope { get; set; }
         public Exception? Exception { get; set; }
         public bool Completed { get; set; }
     }
@@ -258,13 +270,16 @@ internal static class HttpCallDiagnosticTracker
             if (req.Options.TryGetValue(HttpRequestCallExtensions.RecordedKey, out var recorded) && recorded) return;
             if (req.Options.TryGetValue(PendingKey, out _)) return;
 
-            var pending = new PendingCall(ctx, ctx.ElapsedMs, Stopwatch.GetTimestamp(), Math.Max(0, ctx.CurrentStep), ctx.CurrentRep, ctx.CurrentCallScope);
+            var pending = new PendingCall(ctx, ctx.ElapsedMs, Math.Max(0, ctx.CurrentStep), ctx.CurrentRep, ctx.CurrentCallScope);
             // The call's span (brain 0063). HttpClient has just started its own HttpRequestOut activity and injects its span ID after this event;
             // the traceparent set here wins (HttpClient never overwrites one), so the service becomes a child of the call span, not of an unexported intermediate.
             // The span is not made current: the handler below still owns Activity.Current.
             pending.Span = ctx.BeginHttpCallSpan(req, makeCurrent: false);
+            pending.PrevWireScope = HttpWireTimingTracker.PushScope(out var wireScope);
+            pending.WireScope = wireScope;
             req.Options.Set(PendingKey, pending);
             Interlocked.Increment(ref activePending);
+            pending.StartTimestamp = Stopwatch.GetTimestamp();
         }
 
         private static void OnException(object payload)
@@ -278,6 +293,7 @@ internal static class HttpCallDiagnosticTracker
 
         private static void OnStop(object payload)
         {
+            var stopTimestamp = Stopwatch.GetTimestamp();
             var acc = AccessorCache.GetOrAdd(payload.GetType(), static t => new PayloadAccessors(t));
             if (acc.Request?.GetValue(payload) is not HttpRequestMessage req) return;
             if (!req.Options.TryGetValue(PendingKey, out var pending) || pending.Completed) return;
@@ -285,7 +301,9 @@ internal static class HttpCallDiagnosticTracker
             pending.Completed = true;
             Interlocked.Decrement(ref activePending);
 
-            var durationMs = Stopwatch.GetElapsedTime(pending.StartTimestamp).TotalMilliseconds;
+            var durationMs = pending.WireScope is { } wireScope
+                ? (wireScope.TryGetDurationMs(pending.StartTimestamp, stopTimestamp, out var wireMs) ? wireMs : wireMs)
+                : Stopwatch.GetElapsedTime(pending.StartTimestamp, stopTimestamp).TotalMilliseconds;
             var response = acc.Response?.GetValue(payload) as HttpResponseMessage;
 
             try
@@ -302,6 +320,7 @@ internal static class HttpCallDiagnosticTracker
             }
             finally
             {
+                HttpWireTimingTracker.PopScope(pending.WireScope, pending.PrevWireScope, returnToPool: response is not null);
                 pending.Span?.Stop();
             }
         }
@@ -330,5 +349,216 @@ internal static class HttpCallDiagnosticTracker
 
         public void OnError(Exception error) { }
         public void OnCompleted() { }
+    }
+}
+
+/// <summary>
+/// Listens to .NET's <c>System.Net.Http</c> <see cref="EventSource"/> so HTTP timing is captured at the
+/// <c>SocketsHttpHandler</c> wire boundary (<c>RequestContentStop</c>/<c>RequestHeadersStop</c> → <c>ResponseHeadersStop</c> / <c>ResponseContentStop</c> / <c>RequestStop</c>),
+/// excluding DNS lookup, TCP/TLS handshake, pool queue wait, client-side request upload, and outer/inner <see cref="DelegatingHandler"/> delays.
+/// Falls back to handler timestamps when <c>SocketsHttpHandler</c> is not used.
+/// </summary>
+internal static class HttpWireTimingTracker
+{
+    private const string HttpEventSourceName = "System.Net.Http";
+
+    // System.Net.Http.HttpTelemetry EventIds
+    private const int EventIdRequestStart = 1;
+    private const int EventIdRequestStop = 2;
+    private const int EventIdRequestLeftQueue = 6;
+    private const int EventIdRequestHeadersStart = 7;
+    private const int EventIdRequestHeadersStop = 8;
+    private const int EventIdRequestContentStop = 10;
+    private const int EventIdResponseHeadersStop = 12;
+    private const int EventIdResponseContentStop = 14;
+
+    private const int MaxPoolSize = 512;
+    private static readonly AsyncLocal<WireTimingScope?> CurrentScope = new();
+    private static readonly System.Collections.Concurrent.ConcurrentQueue<WireTimingScope> ScopePool = new();
+    private static int poolCount;
+    private static int installed;
+    private static HttpEventListener? listener;
+
+    internal sealed class WireTimingScope
+    {
+        private long requestStartTs;
+        private long requestLeftQueueTs;
+        private long requestHeadersStartTs;
+        private long requestHeadersStopTs;
+        private long requestContentStopTs;
+        private long responseHeadersStopTs;
+        private long responseContentStopTs;
+        private long requestStopTs;
+
+        public void Clear() => ResetForAttempt(0);
+
+        public void ResetForAttempt(long ts)
+        {
+            Volatile.Write(ref requestStartTs, ts);
+            Volatile.Write(ref requestLeftQueueTs, 0);
+            Volatile.Write(ref requestHeadersStartTs, 0);
+            Volatile.Write(ref requestHeadersStopTs, 0);
+            Volatile.Write(ref requestContentStopTs, 0);
+            Volatile.Write(ref responseHeadersStopTs, 0);
+            Volatile.Write(ref responseContentStopTs, 0);
+            Volatile.Write(ref requestStopTs, 0);
+        }
+
+        public void MarkRequestLeftQueue(long ts) => Volatile.Write(ref requestLeftQueueTs, ts);
+        public void MarkRequestHeadersStart(long ts) => Volatile.Write(ref requestHeadersStartTs, ts);
+        public void MarkRequestHeadersStop(long ts) => Volatile.Write(ref requestHeadersStopTs, ts);
+        public void MarkRequestContentStop(long ts) => Volatile.Write(ref requestContentStopTs, ts);
+        public void MarkResponseHeadersStop(long ts) => Volatile.Write(ref responseHeadersStopTs, ts);
+        public void MarkResponseContentStop(long ts) => Volatile.Write(ref responseContentStopTs, ts);
+        public void MarkRequestStop(long ts) => Volatile.Write(ref requestStopTs, ts);
+
+        private long ResolveStartTimestamp(long endTs)
+        {
+            var ts = Volatile.Read(ref requestContentStopTs);
+            if (ts != 0 && ts <= endTs) return ts;
+            ts = Volatile.Read(ref requestHeadersStopTs);
+            if (ts != 0 && ts <= endTs) return ts;
+            ts = Volatile.Read(ref requestHeadersStartTs);
+            if (ts != 0 && ts <= endTs) return ts;
+            ts = Volatile.Read(ref requestLeftQueueTs);
+            if (ts != 0 && ts <= endTs) return ts;
+            return Volatile.Read(ref requestStartTs);
+        }
+
+        public bool TryGetDurationMs(long fallbackStartTs, long fallbackEndTs, out double durationMs)
+        {
+            var headersStop = Volatile.Read(ref responseHeadersStopTs);
+            var reqStop = Volatile.Read(ref requestStopTs);
+            var endTs = headersStop != 0 ? headersStop
+                : reqStop != 0 ? reqStop
+                : fallbackEndTs;
+
+            var startTs = ResolveStartTimestamp(endTs);
+            if (startTs == 0)
+            {
+                durationMs = Stopwatch.GetElapsedTime(fallbackStartTs, fallbackEndTs).TotalMilliseconds;
+                return false;
+            }
+
+            durationMs = endTs >= startTs
+                ? Stopwatch.GetElapsedTime(startTs, endTs).TotalMilliseconds
+                : Stopwatch.GetElapsedTime(fallbackStartTs, fallbackEndTs).TotalMilliseconds;
+            return true;
+        }
+
+        public bool TryGetSplitMs(long fallbackStartTs, long fallbackTtfbTs, long fallbackEndTs, out double ttfbMs, out double responseReadMs, out double totalMs)
+        {
+            var headersStop = Volatile.Read(ref responseHeadersStopTs);
+            var reqStop = Volatile.Read(ref requestStopTs);
+            var ttfbEndTs = headersStop != 0 ? headersStop
+                : reqStop != 0 ? reqStop
+                : fallbackTtfbTs;
+
+            var startTs = ResolveStartTimestamp(ttfbEndTs);
+            if (startTs == 0)
+            {
+                ttfbMs = Stopwatch.GetElapsedTime(fallbackStartTs, fallbackTtfbTs).TotalMilliseconds;
+                responseReadMs = Stopwatch.GetElapsedTime(fallbackTtfbTs, fallbackEndTs).TotalMilliseconds;
+                totalMs = Stopwatch.GetElapsedTime(fallbackStartTs, fallbackEndTs).TotalMilliseconds;
+                return false;
+            }
+
+            var contentStop = Volatile.Read(ref responseContentStopTs);
+            var bodyEndTs = contentStop != 0 ? contentStop : fallbackEndTs;
+            if (bodyEndTs < ttfbEndTs) bodyEndTs = ttfbEndTs;
+
+            ttfbMs = ttfbEndTs >= startTs ? Stopwatch.GetElapsedTime(startTs, ttfbEndTs).TotalMilliseconds : 0;
+            responseReadMs = Stopwatch.GetElapsedTime(ttfbEndTs, bodyEndTs).TotalMilliseconds;
+            totalMs = Stopwatch.GetElapsedTime(startTs, bodyEndTs).TotalMilliseconds;
+            return true;
+        }
+    }
+
+    public static void EnsureInstalled()
+    {
+        if (Interlocked.Exchange(ref installed, 1) != 0) return;
+        listener = new HttpEventListener();
+    }
+
+    public static WireTimingScope? PushScope(out WireTimingScope scope)
+    {
+        EnsureInstalled();
+        var prev = CurrentScope.Value;
+        if (ScopePool.TryDequeue(out var pooled))
+        {
+            Interlocked.Decrement(ref poolCount);
+            pooled.Clear();
+            scope = pooled;
+        }
+        else
+        {
+            scope = new WireTimingScope();
+        }
+        CurrentScope.Value = scope;
+        return prev;
+    }
+
+    public static void PopScope(WireTimingScope? scope, WireTimingScope? previous, bool returnToPool)
+    {
+        CurrentScope.Value = previous;
+        if (!returnToPool || scope is null) return;
+        if (Interlocked.Increment(ref poolCount) <= MaxPoolSize)
+        {
+            scope.Clear();
+            ScopePool.Enqueue(scope);
+        }
+        else
+        {
+            Interlocked.Decrement(ref poolCount);
+        }
+    }
+
+    private sealed class HttpEventListener : EventListener
+    {
+        private EventSource? httpEventSource;
+
+        protected override void OnEventSourceCreated(EventSource eventSource)
+        {
+            if (eventSource.Name == HttpEventSourceName)
+            {
+                Volatile.Write(ref httpEventSource, eventSource);
+                EnableEvents(eventSource, EventLevel.Informational);
+            }
+        }
+
+        protected override void OnEventWritten(EventWrittenEventArgs eventData)
+        {
+            if (!ReferenceEquals(eventData.EventSource, Volatile.Read(ref httpEventSource))) return;
+            var scope = CurrentScope.Value;
+            if (scope is null) return;
+
+            switch (eventData.EventId)
+            {
+                case EventIdRequestStart:
+                    scope.ResetForAttempt(Stopwatch.GetTimestamp());
+                    break;
+                case EventIdRequestLeftQueue:
+                    scope.MarkRequestLeftQueue(Stopwatch.GetTimestamp());
+                    break;
+                case EventIdRequestHeadersStart:
+                    scope.MarkRequestHeadersStart(Stopwatch.GetTimestamp());
+                    break;
+                case EventIdRequestHeadersStop:
+                    scope.MarkRequestHeadersStop(Stopwatch.GetTimestamp());
+                    break;
+                case EventIdRequestContentStop:
+                    scope.MarkRequestContentStop(Stopwatch.GetTimestamp());
+                    break;
+                case EventIdResponseHeadersStop:
+                    scope.MarkResponseHeadersStop(Stopwatch.GetTimestamp());
+                    break;
+                case EventIdResponseContentStop:
+                    scope.MarkResponseContentStop(Stopwatch.GetTimestamp());
+                    break;
+                case EventIdRequestStop:
+                    scope.MarkRequestStop(Stopwatch.GetTimestamp());
+                    break;
+            }
+        }
     }
 }

@@ -308,6 +308,42 @@ public class HttpCallTrackingTests
         Assert.Null(noHdrCall.ResponseReadMs);
     }
 
+    [Fact]
+    public async Task Wire_timing_excludes_inner_and_custom_delegating_handler_delays()
+    {
+        await using var server = await LoopbackHttpServer.StartAsync();
+        var calls = new List<RecordedCall>();
+
+        using var slowInner = new SlowDelegatingHandler(TimeSpan.FromMilliseconds(80), new SocketsHttpHandler());
+        using var recording = new RecordingHttpHandler(slowInner);
+        using var ctxHttp = new HttpClient(recording);
+        var ctx = new ScenarioContext(ctxHttp, callSink: calls.Add);
+
+        using (ctx.Activate())
+        {
+            await ctx.Http.GetAsync(server.Url("/wire-recorded"));
+
+            using var customSlow = new SlowDelegatingHandler(TimeSpan.FromMilliseconds(80), new SocketsHttpHandler());
+            using var customHttp = new HttpClient(customSlow);
+            await customHttp.GetAsync(server.Url("/wire-diagnostic"));
+        }
+
+        Assert.Equal(2, calls.Count);
+        Assert.True(calls[0].DurationMs < 60, $"Expected RecordingHttpHandler to exclude 160ms handler delay, got {calls[0].DurationMs:0.0}ms");
+        Assert.True(calls[1].DurationMs < 60, $"Expected HttpCallDiagnosticTracker to exclude 160ms handler delay, got {calls[1].DurationMs:0.0}ms");
+    }
+
+    private sealed class SlowDelegatingHandler(TimeSpan delay, HttpMessageHandler inner) : DelegatingHandler(inner)
+    {
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            await Task.Delay(delay, cancellationToken);
+            var response = await base.SendAsync(request, cancellationToken);
+            await Task.Delay(delay, cancellationToken);
+            return response;
+        }
+    }
+
     private sealed class StubResponseHandler(Func<HttpResponseMessage> factory) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>

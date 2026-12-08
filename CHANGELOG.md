@@ -2,6 +2,12 @@
 
 All notable changes to Beesharp are documented here.
 
+## v0.3.2 — 2026-12-08
+
+### Wire-Level HTTP Call Timing
+- **Raw HTTP request timing via `System.Net.Http` `EventSource` (`HttpWireTimingTracker`):** Measures HTTP call duration from `RequestContentStop`/`RequestHeadersStop` → `ResponseHeadersStop` (falling back through `RequestHeadersStart` → `RequestLeftQueue` → `RequestStart` → handler timestamps for mock handlers or early failures), excluding DNS lookup, TCP/TLS handshake, connection-pool queue wait, client-side request upload, and outer/inner `DelegatingHandler` overhead.
+- **Hot-path hardening & memory efficiency:** Uses integer `EventId` dispatch, `ReferenceEquals` source filtering, `Volatile` timestamp access for ARM64 safety, `.ConfigureAwait(false)`, zero-allocation `Stopwatch.GetTimestamp()` / `Stopwatch.GetElapsedTime(...)`, and a bounded `ConcurrentQueue<WireTimingScope>` pool (capped at 512 idle scopes, recycled only on normal completion).
+
 ## v0.3.1 — 2026-12-02
 
 ### Configurable Trace Sampling & Selective Trace Fetching (brain 0079)
