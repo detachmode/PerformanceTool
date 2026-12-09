@@ -13,7 +13,7 @@ namespace Beesharp.Client.Layout;
 public sealed class ViewSettings(IJSRuntime js, HttpClient? http = null)
 {
     public const double ZoomMin = 0.5, ZoomMax = 2.5, ZoomDefault = 1;
-    public const int MaxBarsMin = 30, MaxBarsMax = 1000, MaxBarsDefault = BeeBars.MaxBars;
+    public const int MaxBarsMin = 30, MaxBarsMax = 1000, MaxBarsDefault = 160;
     private const string Key = "pt.view-settings";
     private const string TraceUrlKey = "pt.trace-url";
     private static readonly JsonSerializerOptions JsonOpts = new(JsonSerializerDefaults.Web);
