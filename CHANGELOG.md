@@ -2,6 +2,14 @@
 
 All notable changes to Beesharp are documented here.
 
+## v0.3.3 — 2026-12-09
+
+### Scenario Cards, Bee Search & Unfolded Bar Width
+- **Scenario card outcome breakdown:** Overview scenario cards now display `% fast` as the headline figure alongside a segmented fast / slow / failed health bar and clickable legend counts.
+- **Top-bar bee search ("Go to bee"):** Added a "Go to bee #" search popover in the desktop top bar (and in the mobile drawer / More sheet) that jumps directly to a bee by sequence number, including when already viewing that scenario.
+- **Wider unfolded bee bars:** Raised `BeeBars.MaxBeePx` from `48` to `76` (and `.bar-hit` `max-width` to `96px`) so zoomed-in unfolded bars can grow wider.
+- **Tracing example 5-scenario preset:** Added `examples/tracing/beesharp/shop-mix.json` (`Shop mix (5 scenarios)`) and updated `Beesharp.Tracing.E2E.AppHost` to copy all `*.cs` and `*.json` files from the example folder.
+
 ## v0.3.2 — 2026-12-08
 
 ### Wire-Level HTTP Call Timing

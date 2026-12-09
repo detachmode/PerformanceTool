@@ -1,4 +1,5 @@
 @* Fixed top bar shared by all pages (brain 0020): brand, Overview / Editor, and a clean hamburger menu on small screens so the header stays one crisp fixed row. *@
+@using System.Globalization
 @inherits LayoutComponentBase
 @implements IDisposable
 @inject ViewSettings Settings
@@ -45,6 +46,10 @@
         </header>
         <Sheet Open="moreOpen" OnClose="() => moreOpen = false" Label="More">
             <div class="more-sheet">
+                <div class="drawer-sec">
+                    <span class="drawer-lbl">Go to bee</span>
+                    @GoToBeeForm
+                </div>
                 <div class="drawer-sec">
                     <span class="drawer-lbl">Environment</span>
                     <div class="more-scroll">
@@ -94,6 +99,21 @@
         }
 
         <div class="top-desktop">
+            <div class="dd goto-dd">
+                <button type="button" class="icon-btn top-goto-trigger @(gotoOpen ? "on" : "")"
+                        @onclick="ToggleGoto"
+                        aria-haspopup="dialog" aria-expanded="@Aria.Bool(gotoOpen)"
+                        aria-label="Go to bee" title="Go to bee #">
+                    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
+                </button>
+                @if (gotoOpen)
+                {
+                    <div class="dd-backdrop" @onclick="CloseGoto" role="presentation"></div>
+                    <div class="top-goto-pop" role="dialog" aria-label="Go to bee" @onkeydown="OnGotoKey">
+                        @GoToBeeForm
+                    </div>
+                }
+            </div>
             <div class="dd mode-dd">
                 <button type="button" class="mode-btn @ModeBtnCss()" @onclick="ToggleModeMenuAsync"
                         aria-haspopup="menu" aria-expanded="@Aria.Bool(modeMenuOpen)"
@@ -155,6 +175,10 @@
     {
         <div class="drawer-backdrop" @onclick="CloseMenu" role="presentation"></div>
         <aside class="top-drawer" aria-label="App menu">
+            <div class="drawer-sec">
+                <span class="drawer-lbl">Go to bee</span>
+                @GoToBeeForm
+            </div>
             <div class="drawer-sec">
                 <span class="drawer-lbl">Data mode</span>
                 <button type="button" class="mode-btn @(DataMode.IsFakeMode ? "fake" : "live")" @onclick="DataMode.Toggle">
@@ -392,6 +416,12 @@
             await DataMode.LoadAsync();
             await ScriptApi.SyncCatalogAsync();
         }
+        if (focusGoto && gotoOpen)
+        {
+            focusGoto = false;
+            try { await gotoInput.FocusAsync(); }
+            catch { }
+        }
     }
 
     private void CloseMenu() { menuOpen = false; modeMenuOpen = false; }
@@ -399,6 +429,100 @@
     private void OpenEnvsFromMenu() { menuOpen = false; EnvPopup.Show(); }
     private async Task OpenScriptsFromMenu() { menuOpen = false; moreOpen = false; await Asst.CloseIfMobileAsync(); Nav.NavigateTo("editor"); }
     private void OpenSettingsFromMenu() { menuOpen = false; Settings.Open(); }
+
+    private string gotoText = "";
+    private string? gotoError;
+    private bool gotoOpen;
+    private bool focusGoto;
+    private ElementReference gotoInput;
+
+    private void ToggleGoto()
+    {
+        modeMenuOpen = false;
+        gotoError = null;
+        gotoOpen = !gotoOpen;
+        if (gotoOpen) focusGoto = true;
+    }
+
+    private void CloseGoto()
+    {
+        gotoOpen = false;
+        gotoError = null;
+    }
+
+    private void OnGotoKey(KeyboardEventArgs e)
+    {
+        if (e.Key == "Escape") CloseGoto();
+    }
+
+    private RenderFragment GoToBeeForm => @<form class="top-goto @(gotoError is not null ? "err" : "")" @onsubmit="GoToBeeAsync" @onsubmit:preventDefault>
+        <svg class="top-goto-ico" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
+        <input @ref="gotoInput"
+               type="text"
+               inputmode="numeric"
+               class="top-goto-in"
+               value="@gotoText"
+               @oninput="OnGotoInput"
+               placeholder="Go to bee #"
+               aria-label="Go to bee number"
+               aria-invalid="@Aria.Bool(gotoError is not null)"
+               title="@(gotoError ?? "Jump to any bee in the current run (e.g. 42, #42, or B42)")" />
+        <button type="submit" class="top-goto-btn" disabled="@string.IsNullOrWhiteSpace(gotoText)" title="Jump to bee">Go</button>
+        @if (gotoError is not null)
+        {
+            <span class="top-goto-msg" role="status">@gotoError</span>
+        }
+    </form>;
+
+    private void OnGotoInput(ChangeEventArgs e)
+    {
+        gotoText = e.Value?.ToString() ?? "";
+        gotoError = null;
+    }
+
+    private async Task GoToBeeAsync()
+    {
+        var raw = gotoText.AsSpan().Trim();
+        if (raw.IsEmpty) return;
+        if (raw.StartsWith("bee", StringComparison.OrdinalIgnoreCase)) raw = raw[3..].TrimStart();
+        if (raw.Length > 0 && (raw[0] == '#' || raw[0] == 'B' || raw[0] == 'b')) raw = raw[1..].TrimStart();
+        if (!int.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out var num) || num < 1)
+        {
+            gotoError = "Invalid #";
+            return;
+        }
+
+        var s = Sim.Current;
+        var seq = num - 1;
+        int? foundEntry = null;
+
+        for (var entry = 0; entry < s.Count && foundEntry is null; entry++)
+        {
+            var all = s.Store.Bees(entry);
+            var finishedCount = Math.Min(s.Scenarios[entry].Finished, all.Count);
+            for (var i = 0; i < finishedCount; i++)
+            {
+                if (all[i].Sequence == seq) { foundEntry = entry; break; }
+            }
+            if (foundEntry is null && s.BeesInFlight is { } rn && entry < rn.Length && rn[entry].Any(r => r.Sequence == seq))
+                foundEntry = entry;
+        }
+
+        if (foundEntry is not { } targetEntry)
+        {
+            gotoError = s.Count == 0 ? "No run loaded" : $"B{num} not found";
+            return;
+        }
+
+        gotoError = null;
+        gotoText = "";
+        gotoOpen = false;
+        menuOpen = false;
+        moreOpen = false;
+        modeMenuOpen = false;
+        await Asst.CloseIfMobileAsync();
+        Nav.NavigateTo(ScenarioLink.Href(targetEntry, new ScenarioFilter(Bee: seq)));
+    }
 
     private void OnChanged()
     {

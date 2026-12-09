@@ -6,7 +6,23 @@
     var cls = View.Failed > 0 ? "bad" : View.SlowCalls > 0 ? "warn" : !Idle && View.Finished > 0 ? "calm-ok" : "";
     var actual = Elapsed > 0 ? View.Starts / (Elapsed / 60) : 0;
     var isActive = IsLive || View.InFlight > 0;
-    var okCount = Math.Max(0, View.Finished - View.Failed - View.SlowBees);
+    var finished = View.Finished;
+    var failedCount = View.Failed;
+    int slowOnlyCount;
+    int fastCount;
+    if (finished > 0 && Bees.Count >= finished)
+    {
+        CountOutcomes(finished);
+        failedCount = cntFailed;
+        slowOnlyCount = cntSlow;
+        fastCount = cntFast;
+    }
+    else
+    {
+        slowOnlyCount = Math.Max(0, Math.Min(View.SlowBees, finished - failedCount));
+        fastCount = Math.Max(0, finished - failedCount - slowOnlyCount);
+    }
+    var okCount = fastCount;
     var (titleMain, titleSub) = SplitLabel(Label);
     var handlePrefix = !string.IsNullOrWhiteSpace(ScenarioType) && !string.Equals(ScenarioType, titleMain, StringComparison.OrdinalIgnoreCase)
         ? ScenarioType
@@ -32,7 +48,9 @@
         + (Idle ? ". Edit settings" : ". Open details")
         + (Edited ? ". Changed since the preset was loaded" : "");
 
-    var successRatePct = View.Finished > 0 ? Math.Max(0, (View.Finished - View.Failed) * 100.0 / View.Finished) : 100.0;
+    var fastPct = finished > 0 ? fastCount * 100.0 / finished : 0.0;
+    var slowPct = finished > 0 ? slowOnlyCount * 100.0 / finished : 0.0;
+    var failPct = finished > 0 ? failedCount * 100.0 / finished : 0.0;
 }
 
 <div class="card sc-card pe-surface @cls @(isActive ? "is-live" : "") @(Idle ? "is-idle" : "") @(Selected ? "selected" : "") @(Edited ? "edited" : "")"
@@ -94,38 +112,64 @@
     else
     {
         <div class="sc-figs">
-            @if (isActive)
+            @if (View.Finished > 0)
+            {
+                <span class="sc-big @(View.Failed > 0 ? "bad" : View.SlowBees > 0 ? "warn" : "good")">@FmtPct(fastPct)<small>% fast</small></span>
+            }
+            else if (isActive)
             {
                 <span class="sc-big run"><HexBadge Kind="spin" Size="24" />@View.InFlight<small>active</small></span>
-            }
-            else if (View.Finished > 0)
-            {
-                <span class="sc-big @(View.Failed > 0 ? "" : View.SlowBees > 0 ? "" : "good")">@successRatePct.ToString("0.0", CultureInfo.InvariantCulture)<small>% ok</small></span>
             }
             else
             {
                 <span class="sc-big muted-big">–<small>no bees yet</small></span>
             }
             <span class="spacer"></span>
-            @if (View.Failed > 0)
+            @if (isActive && View.Finished > 0)
             {
-                <button type="button" class="sc-count bad" @onclick="() => OnOpenFiltered.InvokeAsync((Index, DetailFilter.Failed))" @onclick:stopPropagation="true"
-                        title="Open @Format.Plural(View.Failed, "failed bee", "failed bees")">
-                    <HexBadge Kind="bad" Size="15" StrokeWidth="7" /> @Format.Num(View.Failed) failed
-                </button>
+                <span class="sc-count run"><HexBadge Kind="spin" Size="15" /> @Format.Num(View.InFlight) active</span>
             }
-            @if (View.SlowBees > 0)
+            else if (View.Failed == 0 && View.SlowBees == 0 && View.Finished > 0 && !isActive)
             {
-                <button type="button" class="sc-count warn" @onclick="() => OnOpenFiltered.InvokeAsync((Index, DetailFilter.Slow))" @onclick:stopPropagation="true"
-                        title="Open @Format.Plural(View.SlowBees, "slow bee", "slow bees")">
-                    <HexBadge Kind="warn" Size="15" StrokeWidth="7" /> @Format.Num(View.SlowBees) slow
-                </button>
-            }
-            @if (View.Failed == 0 && View.SlowBees == 0 && View.Finished > 0 && !isActive)
-            {
-                <span class="sc-count good"><HexBadge Kind="ok" Size="15" StrokeWidth="7" /> all ok</span>
+                <span class="sc-count good"><HexBadge Kind="ok" Size="15" StrokeWidth="7" /> all fast</span>
             }
         </div>
+
+        @if (View.Finished > 0)
+        {
+            <div class="sc-hbar" aria-hidden="true">
+                @if (fastPct > 0) { <i class="good" style="width:@(fastPct.ToString("0.##", CultureInfo.InvariantCulture))%"></i> }
+                @if (slowPct > 0) { <i class="warn" style="width:@(slowPct.ToString("0.##", CultureInfo.InvariantCulture))%"></i> }
+                @if (failPct > 0) { <i class="bad" style="width:@(failPct.ToString("0.##", CultureInfo.InvariantCulture))%"></i> }
+            </div>
+            <div class="sc-hleg">
+                <span class="sc-hitem good" title="@Format.Plural(okCount, "fast bee", "fast bees")">
+                    <i class="sc-dot good" aria-hidden="true"></i><b>@FmtPct(fastPct)%</b> fast <span class="sc-hc">(@Format.Num(okCount))</span>
+                </span>
+                @if (slowOnlyCount > 0)
+                {
+                    <button type="button" class="sc-hitem warn sc-hbtn" @onclick="() => OnOpenFiltered.InvokeAsync((Index, DetailFilter.Slow))" @onclick:stopPropagation="true"
+                            title="Open @Format.Plural(View.SlowBees, "slow bee", "slow bees")">
+                        <i class="sc-dot warn" aria-hidden="true"></i><b>@FmtPct(slowPct)%</b> slow <span class="sc-hc">(@Format.Num(slowOnlyCount))</span>
+                    </button>
+                }
+                else
+                {
+                    <span class="sc-hitem muted"><i class="sc-dot warn dim" aria-hidden="true"></i>0% slow</span>
+                }
+                @if (failedCount > 0)
+                {
+                    <button type="button" class="sc-hitem bad sc-hbtn" @onclick="() => OnOpenFiltered.InvokeAsync((Index, DetailFilter.Failed))" @onclick:stopPropagation="true"
+                            title="Open @Format.Plural(failedCount, "failed bee", "failed bees")">
+                        <i class="sc-dot bad" aria-hidden="true"></i><b>@FmtPct(failPct)%</b> fail <span class="sc-hc">(@Format.Num(failedCount))</span>
+                    </button>
+                }
+                else
+                {
+                    <span class="sc-hitem muted"><i class="sc-dot bad dim" aria-hidden="true"></i>0% fail</span>
+                }
+            </div>
+        }
 
         <div class="sc-chart" aria-hidden="true">
             @foreach (var b in stageBars)
@@ -214,6 +258,27 @@
     private IReadOnlyList<BeeRecord>? lastBees;
     private int runningBarsCount;
 
+    // Outcome counts of the finished bees, kept incrementally: a live render only looks at the bees finished since the last one
+    // (finished bees do not change), instead of walking the whole run on every update.
+    private IReadOnlyList<BeeRecord>? cntBees;
+    private int cntUpTo, cntFailed, cntSlow, cntFast;
+    private void CountOutcomes(int finished)
+    {
+        if (!ReferenceEquals(cntBees, Bees) || finished < cntUpTo)
+        {
+            cntBees = Bees;
+            cntUpTo = cntFailed = cntSlow = cntFast = 0;
+        }
+        for (var i = cntUpTo; i < finished; i++)
+        {
+            var b = Bees[i];
+            if (b.Failed) cntFailed++;
+            else if (b.Outcome == BeeOutcome.Slow) cntSlow++;
+            else cntFast++;
+        }
+        cntUpTo = finished;
+    }
+
     protected override void OnParametersSet()
     {
         if (Idle)
@@ -248,6 +313,9 @@
         if (b.Slow > 0) return "warn";
         return "good";
     }
+
+    private static string FmtPct(double pct) =>
+        pct <= 0 ? "0" : pct >= 100 ? "100" : pct.ToString("0.0", CultureInfo.InvariantCulture);
 
     private static (string Main, string Sub) SplitLabel(string label)
     {

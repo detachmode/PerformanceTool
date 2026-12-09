@@ -360,6 +360,8 @@
     [Parameter] public Func<int, Task>? OpenLogs { get; set; }
     /// <summary>The bee (sequence) to select when the page opens.</summary>
     [Parameter] public int? InitialBee { get; set; }
+    /// <summary>Bumped when an external navigation (e.g. top-bar Go to bee) targets a bee on this same scenario.</summary>
+    [Parameter] public int JumpVersion { get; set; }
     /// <summary>Open with the bees that failed at this step of the scenario (the overview card's "Most failed at …" line, brain 0056).</summary>
     [Parameter] public int? InitialFailedStep { get; set; }
     /// <summary>Open showing the bees in flight at this step (the "now" count on the card's step list).</summary>
@@ -382,6 +384,7 @@
     private ElementReference root;
     private PhoneTab tab, lastTabParam;
     private bool sheetOpen, sheetFull, lastSheetParam;
+    private int lastJumpVersion;
 
     private RenderFragment ToolButtons => @<text>
         <button type="button" class="icon-btn sm" @onclick="() => Logs.Show(entry: Index)" title="Open logs filtered to @Snapshot.Labels[Index]" aria-label="Open logs of @Snapshot.Labels[Index]">
@@ -583,6 +586,11 @@
     {
         if (Tab != lastTabParam) { lastTabParam = Tab; tab = Tab; }
         if (Sheet != lastSheetParam) { lastSheetParam = Sheet; sheetOpen = Sheet; if (!Sheet) sheetFull = false; }
+        if (JumpVersion != lastJumpVersion)
+        {
+            lastJumpVersion = JumpVersion;
+            if (InitialBee is { } jumpSeq) SelectBeeBySequence(jumpSeq);
+        }
         if (selRunning is { } seq)
         {
             var running = Snapshot.BeesInFlight is { } rn && Index < rn.Length ? rn[Index] : [];
@@ -685,6 +693,49 @@
     {
         show = BeeShow.All; tailMs = null; bucket = null; selected = null; selRunning = null; lastSelectedRunning = null; fz = null;
         if (stepFilter is not null) { stepFilter = null; ToggleReset(); }
+    }
+
+    private void SelectBeeBySequence(int seq)
+    {
+        var all = Snapshot.Store.Bees(Index);
+        var finishedCount = Math.Min(Snapshot.Scenarios[Index].Finished, all.Count);
+        BeeRecord? foundFinished = null;
+        for (var i = 0; i < finishedCount; i++)
+        {
+            if (all[i].Sequence == seq) { foundFinished = all[i]; break; }
+        }
+
+        RunningBee? foundRunning = null;
+        if (foundFinished is null && Snapshot.BeesInFlight is { } rn && Index < rn.Length)
+            foundRunning = rn[Index].FirstOrDefault(r => r.Sequence == seq);
+
+        if (foundFinished is null && foundRunning is null) return;
+
+        show = BeeShow.All;
+        tailMs = null;
+        bucket = null;
+        groupSel = null;
+        fz = null;
+        if (stepFilter is not null) { stepFilter = null; ToggleReset(); }
+        var startedAt = foundFinished?.StartedAt ?? foundRunning!.StartedAt;
+        if (win is { } w && (startedAt < w.From || (!w.Follow && startedAt >= w.To))) win = null;
+
+        if (foundFinished is { } fb)
+        {
+            selRunning = null;
+            lastSelectedRunning = null;
+            selected = fb;
+        }
+        else
+        {
+            selected = null;
+            selRunning = seq;
+            lastSelectedRunning = foundRunning;
+        }
+
+        revealPanel = !Phone.IsPhone;
+        OpenSheet();
+        GoToBees();
     }
 
     /// <summary>The line after a bee in the list (brain 0059): the error and failing step, the slow call, or the step a bee in flight is in.</summary>

@@ -1,0 +1,48 @@
+{
+  "name": "Shop mix (5 scenarios)",
+  "savedAt": "2026-12-08T00:00:00+00:00",
+  "plan": {
+    "scenarios": [
+      {
+        "scenarioId": "script-shop-journey",
+        "label": "Quick buy",
+        "ratePerMinute": 60,
+        "pattern": "Linear",
+        "parameters": { "products": 1 }
+      },
+      {
+        "scenarioId": "script-shop-journey",
+        "label": "Standard shopper",
+        "ratePerMinute": 90,
+        "pattern": "Linear",
+        "parameters": { "products": 3 }
+      },
+      {
+        "scenarioId": "script-shop-journey",
+        "label": "Deep browser",
+        "ratePerMinute": 40,
+        "pattern": "Linear",
+        "parameters": { "products": 6 }
+      },
+      {
+        "scenarioId": "script-shop-journey",
+        "label": "Flash sale burst",
+        "ratePerMinute": 60,
+        "pattern": "Bursts",
+        "beesPerBurst": 15,
+        "burstsPerMinute": 4,
+        "parameters": { "products": 2 }
+      },
+      {
+        "scenarioId": "script-shop-journey",
+        "label": "Catalog marathon",
+        "ratePerMinute": 30,
+        "pattern": "Linear",
+        "parameters": { "products": 8 }
+      }
+    ],
+    "durationSeconds": 120,
+    "maxConcurrency": 80,
+    "timeoutSeconds": 30
+  }
+}

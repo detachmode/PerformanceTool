@@ -437,3 +437,6 @@ examples/host-app/data/
 
 # Auto-dropped local SDK package for script IDE support (brain 0057)
 .beesharp/
+
+# Local code graph index
+.codegraph/

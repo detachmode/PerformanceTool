@@ -18,7 +18,7 @@
 @if (ok)
 {
     @* Re-created only for another scenario: the address changes with every filter click and must not reset the chart. *@
-    <ScenarioDetail @key="Number" Index="index" Snapshot="s" InitialShow="initial.Show" InitialFailedStep="initial.FailedStep" InitialInFlightStep="initial.NowStep" InitialBee="initial.Bee"
+    <ScenarioDetail @key="Number" Index="index" Snapshot="s" InitialShow="initial.Show" InitialFailedStep="initial.FailedStep" InitialInFlightStep="initial.NowStep" InitialBee="initial.Bee" JumpVersion="jumpVersion"
                   Tab="view.Tab" Sheet="view.Sheet" OnTabChanged="TabChanged" OnSheetChanged="SheetChanged" BeeTab="beeTab" OnBeeTabChanged="BeeTabChanged"
                   OnFilterChanged="FilterChanged" />
 }
@@ -38,6 +38,8 @@ else
     private PhoneView view;
     private BeeTab beeTab;
     private int shownNumber = -1;
+    private int jumpVersion;
+    private string? lastWrittenHref;
     private bool sheetPushed;   // this visit pushed the sheet's history entry, so closing it goes back instead of leaving a stale "sheet=1" behind
 
     protected override void OnInitialized()
@@ -75,7 +77,22 @@ else
     private void OnLocation(object? sender, Microsoft.AspNetCore.Components.Routing.LocationChangedEventArgs e)
     {
         view = ScenarioLink.ParseView(e.Location);
-        if (ScenarioLink.IndexOf(e.Location) is not null) beeTab = ScenarioLink.ParseBeeTab(e.Location);   // not while leaving for another page (its address has no beeTab)
+        var locIndex = ScenarioLink.IndexOf(e.Location);
+        if (locIndex is not null) beeTab = ScenarioLink.ParseBeeTab(e.Location);   // not while leaving for another page (its address has no beeTab)
+        if (locIndex == Number - 1)
+        {
+            var rel = Nav.ToBaseRelativePath(e.Location);
+            if (rel != lastWrittenHref)
+            {
+                var parsed = ScenarioLink.Parse(e.Location);
+                if (parsed.Bee is not null)
+                {
+                    initial = parsed;
+                    jumpVersion++;
+                }
+            }
+            lastWrittenHref = null;
+        }
         if (!view.Sheet) sheetPushed = false;
         try { _ = InvokeAsync(StateHasChanged); }
         catch (ObjectDisposedException) { }
@@ -90,7 +107,11 @@ else
     private void FilterChanged(ScenarioFilter f)
     {
         var next = ScenarioLink.WithFilter(Nav.Uri, f);
-        if (Nav.ToBaseRelativePath(Nav.Uri) != next) Nav.NavigateTo(next, new NavigationOptions { ReplaceHistoryEntry = true });
+        if (Nav.ToBaseRelativePath(Nav.Uri) != next)
+        {
+            lastWrittenHref = next;
+            Nav.NavigateTo(next, new NavigationOptions { ReplaceHistoryEntry = true });
+        }
     }
 
     private void OnChanged()

@@ -121,6 +121,20 @@ label { font-size: .74rem; color: var(--muted); }
 }
 .top-desktop > * { flex: none; }
 .top-desktop .env-picker { flex: 0 1 auto; min-width: 0; }
+.goto-dd { position: relative; }
+.top-goto-pop { position: absolute; top: calc(100% + .45rem); right: 0; z-index: 90; padding: .5rem; border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45); }
+.top-goto { position: relative; display: inline-flex; align-items: center; gap: .3rem; padding: .2rem .25rem .2rem .6rem; border: 1px solid var(--border); border-radius: 999px; background: var(--bg); transition: border-color .15s; }
+.top-goto:focus-within { border-color: var(--title); }
+.top-goto.err { border-color: var(--bad); }
+.top-goto-ico { color: var(--muted); flex: none; pointer-events: none; }
+.top-goto-in { width: 8.5rem; padding: .2rem .2rem; font-size: .82rem; font-variant-numeric: tabular-nums; border: 0; background: transparent; color: var(--text); outline: none; }
+.top-goto-in::placeholder { color: var(--muted); }
+.top-goto-btn { border: 0; border-radius: 999px; padding: .24rem .68rem; font-size: .78rem; font-weight: 600; background: rgba(255, 255, 255, 0.1); color: var(--title); cursor: pointer; transition: background .15s, opacity .15s; }
+.top-goto-btn:hover:not(:disabled) { background: rgba(255, 255, 255, 0.18); }
+.top-goto-btn:disabled { opacity: .4; cursor: default; }
+.top-goto-msg { position: absolute; top: calc(100% + .4rem); right: 0; padding: .22rem .55rem; border-radius: 6px; border: 1px solid var(--bad); background: var(--panel); color: var(--bad); font-size: .74rem; white-space: nowrap; box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35); z-index: 91; }
+.top-drawer .top-goto, .more-sheet .top-goto { width: 100%; }
+.top-drawer .top-goto-in, .more-sheet .top-goto-in { flex: 1; width: auto; min-height: 32px; }
 @media (max-width: 1320px) { .top .build-stamp { display: none; } }
 /* Brain 0068: the top bar never overflows. Least important first: the build stamp (1320), then the brand name and the environment label, then the room for the breadcrumb and the environment name. */
 @media (max-width: 1180px) {
@@ -153,7 +167,7 @@ label { font-size: .74rem; color: var(--muted); }
 .page-head { display: flex; align-items: baseline; gap: .9rem; margin-bottom: 1rem; flex-wrap: wrap; }
 
 /* ----- overview cards (YouTube-inspired Stage & Scrubber + Outline Icons) ----- */
-.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 1.05rem; }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(360px, 1fr)); gap: 1.05rem; }
 .card { position: relative; overflow: hidden; display: flex; flex-direction: column; gap: .65rem; text-align: left; background: var(--bee-shell-bg); border: 1px solid rgba(255, 232, 198, 0.08); border-radius: 18px; padding: 1.05rem; cursor: pointer; min-width: 0; box-shadow: 0 10px 28px -12px rgba(0, 0, 0, 0.65); transition: background-color .15s, border-color .15s, transform .14s, box-shadow .16s; }
 .card:hover { background: #252930; border-color: rgba(255, 255, 255, 0.16); }
 .card.bad { border-color: rgba(255, 255, 255, 0.08); }
@@ -198,7 +212,7 @@ label { font-size: .74rem; color: var(--muted); }
 /* Footer body */
 
 /* The card (brain 0008, 0016): name and quiet actions, one meta line, one headline figure with the failed/slow counts, a small chart, the steps. */
-.sc-card { gap: .7rem; padding: 1rem 1.05rem 1.05rem; }
+.sc-card { min-width: 0; gap: .7rem; padding: 1rem 1.05rem 1.05rem; }
 .sc-head { display: flex; align-items: flex-start; gap: .5rem; min-width: 0; }
 .sc-title { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: .4rem; }
 .sc-name { min-width: 0; font-size: 1rem; font-weight: 650; color: var(--title); letter-spacing: -.01em; line-height: 1.3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -211,6 +225,8 @@ label { font-size: .74rem; color: var(--muted); }
 .sc-big { display: inline-flex; align-items: baseline; gap: .1rem; font-size: 1.75rem; font-weight: 700; letter-spacing: -.025em; line-height: 1; color: var(--title); font-variant-numeric: tabular-nums; }
 .sc-big small { margin-left: .3rem; font-size: .8rem; font-weight: 500; letter-spacing: 0; color: var(--muted); }
 .sc-big.good { color: var(--good); }
+.sc-big.warn { color: var(--slow); }
+.sc-big.bad { color: var(--failed); }
 .sc-big.run { color: var(--running); align-items: center; gap: .45rem; }
 .sc-big.muted-big { color: var(--faint); }
 .sc-count { display: inline-flex; align-items: center; gap: .32rem; padding: .3rem .6rem; border: 0; border-radius: 999px; background: transparent; font-size: .8rem; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; cursor: pointer; transition: background-color .14s; }
@@ -219,6 +235,25 @@ label { font-size: .74rem; color: var(--muted); }
 .sc-count.warn { color: var(--slow); background: rgba(251, 191, 36, 0.09); }
 .sc-count.warn:hover { background: rgba(251, 191, 36, 0.18); }
 .sc-count.good { color: var(--good); cursor: default; }
+.sc-count.run { color: var(--running); background: rgba(96, 165, 250, 0.12); cursor: default; }
+.sc-hbar { height: 7px; width: 100%; border-radius: 999px; overflow: hidden; display: flex; background: rgba(255, 255, 255, 0.07); }
+.sc-hbar > i { display: block; height: 100%; transition: width .2s ease; }
+.sc-hbar > i.good { background: var(--good); }
+.sc-hbar > i.warn { background: var(--slow); }
+.sc-hbar > i.bad { background: var(--failed); }
+.sc-hleg { display: flex; flex-wrap: nowrap; align-items: center; justify-content: space-between; gap: .35rem; min-width: 0; font-size: .74rem; font-variant-numeric: tabular-nums; color: var(--text); }
+.sc-hitem { display: inline-flex; align-items: center; gap: .26rem; white-space: nowrap; min-width: 0; }
+.sc-hitem.muted { color: var(--muted); }
+.sc-hitem b { font-weight: 600; }
+.sc-hc { color: var(--muted); }
+.sc-dot { width: 7px; height: 7px; border-radius: 999px; display: inline-block; flex: none; }
+.sc-dot.good { background: var(--good); }
+.sc-dot.warn { background: var(--slow); }
+.sc-dot.bad { background: var(--failed); }
+.sc-dot.dim { opacity: .35; }
+.sc-hbtn { border: 0; background: transparent; padding: .12rem .32rem; margin: -.12rem -.32rem; border-radius: 6px; font: inherit; color: inherit; cursor: pointer; transition: background-color .14s; }
+.sc-hbtn.warn:hover { background: rgba(251, 191, 36, 0.14); }
+.sc-hbtn.bad:hover { background: rgba(240, 82, 82, 0.16); }
 .sc-chart { display: flex; align-items: flex-end; gap: 2px; height: 52px; }
 .sc-chart i { max-width: 12px; }
 .sc-chart i { flex: 1 1 0; min-width: 2px; border-radius: 2px 2px 0 0; background: var(--good); opacity: .4; }
@@ -376,7 +411,7 @@ label { font-size: .74rem; color: var(--muted); }
 .chart-scroll { overflow-x: auto; border-bottom: 1px solid var(--border); background: var(--panel); border-radius: var(--radius) var(--radius) 0 0; }
 .chart { position: relative; display: flex; align-items: stretch; height: 170px; padding: 1.4rem .4rem 0; }
 .chart-max { position: absolute; top: 1.75rem; right: .5rem; font-size: .7rem; color: var(--faint); }
-.bar-hit { flex: 1 1 0; min-width: 3px; max-width: 44px; padding: 0 2px; border: 0; border-radius: var(--radius-sm) var(--radius-sm) 0 0; background: transparent; display: flex; align-items: flex-end; cursor: pointer; }
+.bar-hit { flex: 1 1 0; min-width: 3px; max-width: 96px; padding: 0 2px; border: 0; border-radius: var(--radius-sm) var(--radius-sm) 0 0; background: transparent; display: flex; align-items: flex-end; cursor: pointer; }
 .bar-hit.empty { cursor: default; }
 @media (hover: hover) { .bar-hit:hover { background: #ffffff10; } }
 /* the selected bar: a subtle outline plus the caret under it (.dz-sel, brain 0037); no column fill */

@@ -283,8 +283,8 @@ public static class BeeBars
     public static int UnfoldBudget(int maxBars) => Math.Max(48, 2 * maxBars);
     /// <summary>The narrowest unfolded bee bar in CSS pixels: 1.5 times the bar width the max-bars setting allows on this chart, at least 4 px.</summary>
     public static double MinBeePx(double chartPx, int maxBars) => Math.Max(4, 1.5 * chartPx / Math.Max(1, maxBars));
-    /// <summary>The widest unfolded bee bar in CSS pixels (3rem): zoomed in further, a burst stops growing.</summary>
-    public const double MaxBeePx = 48;
+    /// <summary>The widest unfolded bee bar in CSS pixels: zoomed in further, a burst stops growing.</summary>
+    public const double MaxBeePx = 76;
     /// <summary>A burst borrows at most this share of the empty time to its nearest neighbour on each side, so the quiet gap between two bursts stays visible.</summary>
     public const double GapShare = 0.35;
     private const double SameStart = 0.001;

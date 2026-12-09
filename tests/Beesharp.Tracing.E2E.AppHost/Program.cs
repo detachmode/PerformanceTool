@@ -16,8 +16,10 @@ var scripts = Path.Combine(dataDirectory, "scripts");
 var presets = Path.Combine(dataDirectory, "presets");
 Directory.CreateDirectory(scripts);
 Directory.CreateDirectory(presets);
-File.Copy(Path.Combine(exampleDirectory, "shop-journey.cs"), Path.Combine(scripts, "shop-journey.cs"), overwrite: true);
-File.Copy(Path.Combine(exampleDirectory, "shop-journey.json"), Path.Combine(presets, "shop-journey.json"), overwrite: true);
+foreach (var file in Directory.EnumerateFiles(exampleDirectory, "*.cs"))
+    File.Copy(file, Path.Combine(scripts, Path.GetFileName(file)), overwrite: true);
+foreach (var file in Directory.EnumerateFiles(exampleDirectory, "*.json"))
+    File.Copy(file, Path.Combine(presets, Path.GetFileName(file)), overwrite: true);
 
 // A service under test with plain OpenTelemetry; the same code runs as shop-api and as payment-api (like in compose.yaml).
 IResourceBuilder<ProjectResource> Traced(IResourceBuilder<ProjectResource> project, string serviceName)
