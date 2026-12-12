@@ -38,7 +38,7 @@ public readonly record struct BurstSpan(double Slot, int Bees, int GroupSize = 1
 /// <see cref="DecideSlotPx"/> the width used to decide whether a burst fits (a little wider while zooming out, see <see cref="UnfoldHysteresis"/>),
 /// <see cref="MinBeePx"/> and <see cref="MaxBeePx"/> the narrowest and widest unfolded bee bar, <see cref="ChartPx"/> the chart width (0 if unknown).
 /// </summary>
-public readonly record struct UnfoldRoom(double SlotPx, double DecideSlotPx, double MinBeePx, double MaxBeePx = BeeBars.MaxBeePx, double ChartPx = 0)
+public readonly record struct UnfoldRoom(double SlotPx, double DecideSlotPx, double MinBeePx, double MaxBeePx = BeeBars.MaxBeePx, double ChartPx = 0, double BurstInterval = 0)
 {
     /// <summary>The room for a view of <paramref name="span"/> seconds on a chart of <paramref name="chartPx"/> pixels with grid width <paramref name="width"/>;
     /// <paramref name="decideSpan"/> is the span the fold decision uses (from <see cref="UnfoldHysteresis"/>, never wider than the view).</summary>
@@ -352,7 +352,10 @@ public static class BeeBars
         {
             var list = byIdx[j];
             if (list.Count < 2) continue;
-            if (!floor && list.Max(Start) - list.Min(Start) > SameStart) continue;     // time can still split this group
+            // Real burst starts can span several scheduler ticks. Keep the tolerance
+            // well below the configured interval so distinct bursts can still split.
+            var tolerance = Math.Max(SameStart, Math.Min(0.05, room.BurstInterval / 10));
+            if (!floor && list.Max(Start) - list.Min(Start) > tolerance) continue;
             // the room it may borrow: a share of the empty slots on each side (where there is no neighbour, as much as on the other side)
             var cs = cIdx[j];
             double? gl = prev[j] == long.MinValue ? null : cs - prev[j] - 1, gr = next[j] == long.MaxValue ? null : next[j] - cs - 1;
@@ -422,6 +425,33 @@ public static class BeeBars
             else result.Add(slots[k++]);
         }
         return result;
+    }
+
+    /// <summary>
+    /// The bees of one even group of an unfolded burst (brain 0043), exactly as <see cref="Unfold"/> cut them: the bees of the slot in start order,
+    /// sliced into groups of <paramref name="groupSize"/>; the group is the slice whose lowest and highest sequence are <paramref name="lo"/> and
+    /// <paramref name="hi"/>. Bees of a burst start nearly together, so their sequences interleave: a sequence range alone would take in bees of
+    /// the neighbouring groups.
+    /// </summary>
+    public static HashSet<int> GroupMembers(IReadOnlyList<BeeRecord> bees, int count, BeeShow show, IReadOnlyList<RunningBee> running,
+        double width, double slot, int groupSize, int lo, int hi)
+    {
+        var si = SlotIndex(slot + width / 2, width);
+        var all = new List<(double Start, int Seq)>();
+        for (var i = 0; i < count; i++) { var a = bees[i]; if (Includes(show, a) && SlotIndex(a.StartedAt, width) == si) all.Add((a.StartedAt, a.Sequence)); }
+        if (show == BeeShow.All) foreach (var r in running) if (SlotIndex(r.StartedAt, width) == si) all.Add((r.StartedAt, r.Sequence));
+        all.Sort();
+        var size = Math.Max(1, groupSize);
+        for (var g = 0; g < all.Count; g += size)
+        {
+            int mn = int.MaxValue, mx = int.MinValue, end = Math.Min(all.Count, g + size);
+            for (var k = g; k < end; k++) { mn = Math.Min(mn, all[k].Seq); mx = Math.Max(mx, all[k].Seq); }
+            if (mn == lo && mx == hi) { var set = new HashSet<int>(); for (var k = g; k < end; k++) set.Add(all[k].Seq); return set; }
+        }
+        // the burst changed since the pick (bees finished or left the filter): fall back to the range
+        var fb = new HashSet<int>();
+        foreach (var (_, s) in all) if (s >= lo && s <= hi) fb.Add(s);
+        return fb;
     }
 
     /// <summary>

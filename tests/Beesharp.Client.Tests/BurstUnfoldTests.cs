@@ -111,6 +111,18 @@ public class BurstUnfoldTests
     }
 
     [Fact]
+    public void Configured_bursts_can_unfold_despite_scheduler_jitter()
+    {
+        var bees = Enumerable.Range(0, 8).Select(i => A(i, 10.0 + i * .002)).ToList();
+        var slots = Grid(bees, .1, out var first);
+        var burst = Unfold(slots, bees, .1, first, Wide with { BurstInterval = 15 }, out var spans);
+        Assert.Single(spans);
+        Assert.Equal(8, burst.Count(b => b.InBurst));
+        Assert.Same(slots, Unfold(slots, bees, .1, first, Wide, out _));
+        Assert.Same(slots, Unfold(slots, bees, .1, first, Wide with { BurstInterval = .01 }, out _));
+    }
+
+    [Fact]
     public void A_huge_burst_splits_into_even_groups_and_failed_bees_stay_in_their_group()
     {
         var a = new List<BeeRecord>();
@@ -346,5 +358,33 @@ public class BurstUnfoldTests
             var px = 360 * g.Width / span;
             Assert.All(bars.Where(b => b.InBurst), b => Assert.True(b.Cover * px >= 0.85 * 4));
         }
+    }
+
+    [Fact]
+    public void Group_members_return_exact_slice_even_when_burst_sequences_interleave()
+    {
+        // 9 bees starting in slot [53.6, 53.8) whose start timestamps interleave with their sequence numbers,
+        // unfolded into a group of 5 and a group of 4: the first bar's GroupLo..GroupHi spans 570..578,
+        // yet GroupMembers returns only the 5 bees of that bar (not all 9).
+        var a = new List<BeeRecord>
+        {
+            A(569, 52.0),
+            A(570, 53.60001), A(578, 53.60002), A(572, 53.60003), A(574, 53.60004), A(576, 53.60005),   // first 5 by start time
+            A(571, 53.60006), A(573, 53.60007), A(575, 53.60008), A(577, 53.60009),                     // remaining 4
+            A(579, 55.2),
+        };
+        var slots = Grid(a, 0.2, out var first, from: 51, to: 56);
+        var bars = Unfold(slots, a, 0.2, first, Wide, out var bursts, focus: 53.7, perBurst: 2);
+        var groups = bars.Where(b => b.IsBurstGroup).ToList();
+        Assert.Equal(2, groups.Count);
+        Assert.Equal(5, groups[0].Total);
+        Assert.Equal(4, groups[1].Total);
+        Assert.Equal((570, 578), (groups[0].GroupLo, groups[0].GroupHi));
+
+        var m0 = BeeBars.GroupMembers(a, a.Count, BeeShow.All, [], 0.2, groups[0].Slot, bursts[0].GroupSize, groups[0].GroupLo, groups[0].GroupHi);
+        var m1 = BeeBars.GroupMembers(a, a.Count, BeeShow.All, [], 0.2, groups[1].Slot, bursts[0].GroupSize, groups[1].GroupLo, groups[1].GroupHi);
+        Assert.Equal(5, m0.Count);
+        Assert.Equal(4, m1.Count);
+        Assert.Empty(m0.Intersect(m1));
     }
 }

@@ -8,29 +8,56 @@
         <div class="dlg-head">
             <h2 id="set-title">Settings</h2>
             <span class="spacer"></span>
-            <button class="icon-btn" @onclick="Settings.Close" aria-label="Close">✕</button>
+            <button type="button" class="icon-btn" @onclick="Settings.Close" aria-label="Close">✕</button>
         </div>
-        <div class="set-field">
-            <label for="set-zoom">Zoom strength <output id="set-zoom-val" class="set-val">@Settings.Zoom.ToString("0.0", CultureInfo.InvariantCulture)×</output></label>
-            <input id="set-zoom" type="range" min="@ViewSettings.ZoomMin.ToString(CultureInfo.InvariantCulture)" max="@ViewSettings.ZoomMax.ToString(CultureInfo.InvariantCulture)" step="0.1" value="@Settings.Zoom.ToString(CultureInfo.InvariantCulture)" @oninput="SetZoom" />
-            <span class="help">How much the bar under the pointer grows in the scenario popup chart.</span>
+
+        <div class="set-body">
+            <div class="set-row">
+                <div class="set-row-head">
+                    <label for="set-mag">Magnify bars on hover</label>
+                    <label class="set-switch">
+                        <input id="set-mag" type="checkbox" role="switch" checked="@Settings.Magnify" @onchange="SetMagnify" />
+                        <span aria-hidden="true"></span>
+                    </label>
+                </div>
+                <span class="help">Off: bars stay put under the pointer; hovering and clicking still work.</span>
+            </div>
+
+            <div class="set-row @(Settings.Magnify ? "" : "off")">
+                <div class="set-row-head">
+                    <label for="set-zoom">Zoom strength</label>
+                    <output id="set-zoom-val" class="set-val">@Settings.Zoom.ToString("0.0", CultureInfo.InvariantCulture)×</output>
+                </div>
+                <input id="set-zoom" class="set-range" type="range" disabled="@(!Settings.Magnify)" min="@ViewSettings.ZoomMin.ToString(CultureInfo.InvariantCulture)" max="@ViewSettings.ZoomMax.ToString(CultureInfo.InvariantCulture)" step="0.1" value="@Settings.Zoom.ToString(CultureInfo.InvariantCulture)" @oninput="SetZoom" />
+                <span class="help">How much the bar under the pointer grows in the scenario chart.</span>
+            </div>
+
+            <div class="set-row">
+                <div class="set-row-head">
+                    <label for="set-bars">Bars before grouping</label>
+                    <output id="set-bars-val" class="set-val">@Settings.MaxBars</output>
+                </div>
+                <input id="set-bars" class="set-range" type="range" min="@ViewSettings.MaxBarsMin" max="@ViewSettings.MaxBarsMax" step="10" value="@Settings.MaxBars" @oninput="SetBars" />
+                <span class="help">One bar per bee up to this limit, then grouped into time buckets.</span>
+            </div>
+
+            <div class="set-row">
+                <div class="set-row-head">
+                    <label for="set-trace-url">Trace URL template</label>
+                </div>
+                <input id="set-trace-url"
+                       class="set-input"
+                       type="text"
+                       value="@Settings.TraceUrlTemplate"
+                       placeholder="@(Settings.ServerTraceUrlTemplate ?? "http://localhost:16686/trace/{traceId}")"
+                       @oninput="SetTraceUrl" />
+                <span class="help">Use <code>{traceId}</code> (and optional <code>{spanId}</code>) for clickable trace links.</span>
+            </div>
         </div>
-        <div class="set-field">
-            <label for="set-bars">Bars before grouping <output id="set-bars-val" class="set-val">@Settings.MaxBars</output></label>
-            <input id="set-bars" type="range" min="@ViewSettings.MaxBarsMin" max="@ViewSettings.MaxBarsMax" step="10" value="@Settings.MaxBars" @oninput="SetBars" />
-            <span class="help">The popup chart shows one bar per bee up to this many, then groups bees into time buckets.</span>
-        </div>
-        <div class="set-field">
-            <label for="set-trace-url">Trace URL template</label>
-            <input id="set-trace-url"
-                   type="text"
-                   value="@Settings.TraceUrlTemplate"
-                   placeholder="@(Settings.ServerTraceUrlTemplate ?? "http://localhost:16686/trace/{traceId}")"
-                   @oninput="SetTraceUrl" />
-            <span class="help">Use <code>{traceId}</code> (and optional <code>{spanId}</code>) to make trace IDs clickable links to Jaeger, Kibana, etc.</span>
-        </div>
+
         <div class="set-foot">
-            <button class="btn ghost small" @onclick="Settings.ResetAsync" disabled="@Settings.IsDefault">Reset to defaults</button>
+            <button type="button" class="btn ghost small" @onclick="Settings.ResetAsync" disabled="@Settings.IsDefault">Reset to defaults</button>
+            <button type="button" class="yt-chip on set-done" @onclick="Settings.Close">Done</button>
         </div>
     </div>
 </div>
@@ -45,6 +72,7 @@
 
     private void OnKey(KeyboardEventArgs e) { if (e.Key == "Escape") Settings.Close(); }
     private Task SetZoom(ChangeEventArgs e) => double.TryParse(e.Value?.ToString(), NumberStyles.Float, CultureInfo.InvariantCulture, out var v) ? Settings.SetAsync(zoom: v) : Task.CompletedTask;
+    private Task SetMagnify(ChangeEventArgs e) => Settings.SetAsync(magnify: e.Value is true || string.Equals(e.Value?.ToString(), "true", StringComparison.OrdinalIgnoreCase));
     private Task SetBars(ChangeEventArgs e) => int.TryParse(e.Value?.ToString(), out var v) ? Settings.SetAsync(maxBars: v) : Task.CompletedTask;
     private Task SetTraceUrl(ChangeEventArgs e) => Settings.SetTraceUrlAsync(e.Value?.ToString());
 }

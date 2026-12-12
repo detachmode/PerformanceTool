@@ -22,11 +22,13 @@ public sealed class ViewSettings(IJSRuntime js, HttpClient? http = null)
 
     public double Zoom { get; private set; } = ZoomDefault;
     public int MaxBars { get; private set; } = MaxBarsDefault;
+    /// <summary>Whether bars under the pointer grow (dock magnification). Off: hover, click and the card still work, nothing moves.</summary>
+    public bool Magnify { get; private set; } = true;
     public string? TraceUrlTemplate { get; private set; }
     public string? ServerTraceUrlTemplate { get; private set; }
     public string? EffectiveTraceUrlTemplate => !string.IsNullOrWhiteSpace(TraceUrlTemplate) ? TraceUrlTemplate : ServerTraceUrlTemplate;
     public bool IsOpen { get; private set; }
-    public bool IsDefault => Math.Abs(Zoom - ZoomDefault) < 0.001 && MaxBars == MaxBarsDefault && string.IsNullOrWhiteSpace(TraceUrlTemplate);
+    public bool IsDefault => Math.Abs(Zoom - ZoomDefault) < 0.001 && MaxBars == MaxBarsDefault && Magnify && string.IsNullOrWhiteSpace(TraceUrlTemplate);
 
     public event Action? Changed;
 
@@ -43,12 +45,13 @@ public sealed class ViewSettings(IJSRuntime js, HttpClient? http = null)
             if (!string.IsNullOrWhiteSpace(text))
             {
                 var parts = text.Split('|');
-                if (parts.Length == 2
+                if (parts.Length is 2 or 3
                     && double.TryParse(parts[0], NumberStyles.Float, CultureInfo.InvariantCulture, out var z)
                     && int.TryParse(parts[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out var m))
                 {
                     Zoom = Math.Clamp(z, ZoomMin, ZoomMax);
                     MaxBars = Math.Clamp(m, MaxBarsMin, MaxBarsMax);
+                    Magnify = parts.Length < 3 || parts[2] != "0";
                     changed = true;
                 }
             }
@@ -86,8 +89,9 @@ public sealed class ViewSettings(IJSRuntime js, HttpClient? http = null)
         if (changed) Changed?.Invoke();
     }
 
-    public async Task SetAsync(double? zoom = null, int? maxBars = null)
+    public async Task SetAsync(double? zoom = null, int? maxBars = null, bool? magnify = null)
     {
+        if (magnify is { } g) Magnify = g;
         if (zoom is { } z) Zoom = Math.Round(Math.Clamp(z, ZoomMin, ZoomMax), 2);
         if (maxBars is { } m) MaxBars = Math.Clamp(m, MaxBarsMin, MaxBarsMax);
         Changed?.Invoke();
@@ -105,6 +109,7 @@ public sealed class ViewSettings(IJSRuntime js, HttpClient? http = null)
     {
         Zoom = ZoomDefault;
         MaxBars = MaxBarsDefault;
+        Magnify = true;
         TraceUrlTemplate = null;
         Changed?.Invoke();
         await SaveAsync();
@@ -132,7 +137,7 @@ public sealed class ViewSettings(IJSRuntime js, HttpClient? http = null)
 
     private async Task SaveAsync()
     {
-        try { await js.InvokeVoidAsync("localStorage.setItem", Key, $"{Zoom.ToString(CultureInfo.InvariantCulture)}|{MaxBars}"); }
+        try { await js.InvokeVoidAsync("localStorage.setItem", Key, $"{Zoom.ToString(CultureInfo.InvariantCulture)}|{MaxBars}|{(Magnify ? 1 : 0)}"); }
         catch (Exception) { /* private window etc.: the setting just does not persist */ }
     }
 

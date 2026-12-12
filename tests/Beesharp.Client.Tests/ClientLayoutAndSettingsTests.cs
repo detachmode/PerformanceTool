@@ -31,14 +31,25 @@ public sealed class ClientLayoutAndSettingsTests
         Assert.Equal(ViewSettings.ZoomMax, settings.Zoom);
         Assert.Equal(ViewSettings.MaxBarsMin, settings.MaxBars);
         Assert.False(settings.IsDefault);
-        Assert.Equal("2.5|30", js.Storage["pt.view-settings"]);
+        Assert.Equal("2.5|30|1", js.Storage["pt.view-settings"]);
 
-        // Fresh instance loads and clamps stored values.
+        // Magnification can be switched off; it persists and counts as a non-default setting.
+        await settings.SetAsync(magnify: false);
+        Assert.False(settings.Magnify);
+        Assert.Equal("2.5|30|0", js.Storage["pt.view-settings"]);
+
+        // Fresh instance loads and clamps stored values (older two-part values keep magnification on).
         js.Storage["pt.view-settings"] = "1.75|250";
         var restored = new ViewSettings(js);
         await restored.LoadAsync();
         Assert.Equal(1.75, restored.Zoom);
         Assert.Equal(250, restored.MaxBars);
+        Assert.True(restored.Magnify);
+        js.Storage["pt.view-settings"] = "1|160|0";
+        var still = new ViewSettings(js);
+        await still.LoadAsync();
+        Assert.False(still.Magnify);
+        Assert.False(still.IsDefault);
 
         // Reset restores defaults.
         await restored.ResetAsync();

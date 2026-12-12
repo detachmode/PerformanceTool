@@ -40,6 +40,7 @@ else
     private int shownNumber = -1;
     private int jumpVersion;
     private string? lastWrittenHref;
+    private int? addressBee;
     private bool sheetPushed;   // this visit pushed the sheet's history entry, so closing it goes back instead of leaving a stale "sheet=1" behind
 
     protected override void OnInitialized()
@@ -47,6 +48,7 @@ else
         Sim.Changed += OnChanged; DataMode.Changed += OnChanged;
         Nav.LocationChanged += OnLocation;
         view = ScenarioLink.ParseView(Nav.Uri);
+        addressBee = ScenarioLink.Parse(Nav.Uri).Bee;
         beeTab = ScenarioLink.ParseBeeTab(Nav.Uri);
     }
 
@@ -76,21 +78,23 @@ else
 
     private void OnLocation(object? sender, Microsoft.AspNetCore.Components.Routing.LocationChangedEventArgs e)
     {
+        var wasOpen = view.Sheet;
         view = ScenarioLink.ParseView(e.Location);
         var locIndex = ScenarioLink.IndexOf(e.Location);
         if (locIndex is not null) beeTab = ScenarioLink.ParseBeeTab(e.Location);   // not while leaving for another page (its address has no beeTab)
         if (locIndex == Number - 1)
         {
             var rel = Nav.ToBaseRelativePath(e.Location);
-            if (rel != lastWrittenHref)
+            var parsed = ScenarioLink.Parse(e.Location);
+            // The sheet and its tabs update the URL too. Treating the existing
+            // bee as a fresh deep link pushes another sheet during Back.
+            if (rel != lastWrittenHref && parsed.Bee is not null && parsed.Bee != addressBee
+                && !(wasOpen && !view.Sheet))
             {
-                var parsed = ScenarioLink.Parse(e.Location);
-                if (parsed.Bee is not null)
-                {
-                    initial = parsed;
-                    jumpVersion++;
-                }
+                initial = parsed;
+                jumpVersion++;
             }
+            addressBee = parsed.Bee;
             lastWrittenHref = null;
         }
         if (!view.Sheet) sheetPushed = false;
@@ -101,7 +105,7 @@ else
     protected override void OnParametersSet()
     {
         // The view starts from the address when the scenario changes (a link, the browser's back and forward), not on every filter click it makes itself.
-        if (shownNumber != Number) { shownNumber = Number; initial = ScenarioLink.Parse(Nav.Uri); }
+        if (shownNumber != Number) { shownNumber = Number; initial = ScenarioLink.Parse(Nav.Uri); addressBee = initial.Bee; }
     }
 
     private void FilterChanged(ScenarioFilter f)
