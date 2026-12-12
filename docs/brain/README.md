@@ -64,7 +64,7 @@ What follows from it: limits, things to keep in mind, follow-up work.
 | [0024](0024-editor-and-overview-share-the-loaded-plan.md) | Editor and overview show the same view of the loaded scenarios; editing the loaded plan, not a preset; editor uses the overview's cards | Accepted (not implemented) |
 | [0025](0025-build-info-and-no-stale-cache.md) | Show build commit and deploy date; avoid stale cached builds | Accepted, implemented |
 | [0026](0026-stable-clicking-on-live-charts.md) | Stable clicking on live charts: freeze while aiming, pick on pointer-down, selection sticks to the actor | Accepted (not implemented) |
-| [0027](0027-run-player-bar.md) | Run controls as a bottom "player bar" (play/pause/stop + run details), subtle cockpit look | Accepted (not implemented) |
+| [0027](0027-run-player-bar.md) | Run controls as a bottom "player bar" (play/pause/stop + run details), subtle cockpit look | Control placement superseded by 0083 |
 | [0028](0028-interesting-actors-first.md) | Failed and slow actors first: outcome-coloured actor numbers, failed→slow→ok ordering, kept longer, error dictionary | Accepted (not implemented) |
 | [0029](0029-every-info-drills-down.md) | UI principle: every shown info (counter, figure, status) is clickable and drills down to the details | Accepted |
 | [0030](0030-compact-statistics.md) | Some statistics come back: compact inline, coloured good/bad, no boxes, clickable | Accepted (figures/placement Proposed) |
@@ -96,7 +96,7 @@ What follows from it: limits, things to keep in mind, follow-up work.
 | [0056](0056-scenario-steps.md) | Scenario steps: declared up front (enum or names), bee shows "step N of M", failed step and bees failed per step; vertical stepper UI | Proposed (UI draft with fake data in progress) |
 | [0057](0057-script-ide-sdk-autodrop.md) | IDE support for custom scenario scripts via .NET 11 file-based apps (`#:package Beesharp.Core@0.1.0`, `DebugRunAsync`) and automatic `.beesharp/` SDK drop | Accepted, implemented |
 | [0058](0058-embedded-host-and-default-plan.md) | Embedded `Beesharp.Host` (Aspire-style console project with embedded Blazor UI + plain .NET DI) and default load plan via `appsettings.json` / presets | Accepted, implemented |
-| [0059](0059-desktop-page-layouts.md) | Desktop page layouts: top tabs + player bar, overview cards, the scenario as its own three-column page with the bee on the right, editor toolbar + Try column, logs filter column + prominent search, environment one column | Accepted |
+| [0059](0059-desktop-page-layouts.md) | Desktop page layouts: top tabs + player bar, overview cards, the scenario as its own three-column page with the bee on the right, editor toolbar + Try column, logs filter column + prominent search, environment one column | Navigation and scenario page superseded by 0083 |
 | [0060](0060-calls-analysis-and-auto-http-tracking.md) | Calls analysis page (`/calls`, 2-column master-detail), automatic HTTP call tracking across all `HttpClient`s (`DiagnosticListener` + `IHttpMessageHandlerBuilderFilter`), endpoint auto-detection + adaptive slug collapse, and per-scenario/per-call slow thresholds | Accepted, implemented |
 | [0061](0061-aspire-style-host-cli-and-analysis.md) | Offline `.zip` run bundle inspection in `Beesharp.Cli` (lazy `read_parquet`, no DB locking) + Aspire-style host CLI and live HTTP routing | Proposed |
 | [0062](0062-3d-views-page.md) | Standalone `/3d` views page (Scenario/Step Terrain, Latency Distribution Surface, and Run History Compare using `BeeBars` `MaxMs` slices) | Proposed |
@@ -120,3 +120,7 @@ What follows from it: limits, things to keep in mind, follow-up work.
 | [0080](0080-zoomed-chart-scrubbing.md) | Zoomed charts use quiet time for isolated bars and stable centres for touch scrubbing | Implemented |
 | [0081](0081-scenario-dock.md) | Scenario Dock preview, edge scrolling and grouped outcomes | Implemented |
 | [0082](0082-canvas-dock.md) | Canvas Dock with a continuous viewport and inline group inspection | Implemented |
+| [0083](0083-workspace-navigation.md) | Workspace navigation, run history, comparison and expanded scenario cards | Accepted |
+| [0084](0084-calls-performance.md) | Reusing Calls analysis for completed runs and simulated endpoints | Accepted |
+| [0085](0085-performance-views.md) | 3D camera, timeline, endpoint regressions and load bottlenecks | Implemented |
+| [0086](0086-trace-explorer.md) | Call-level trace exploration and run-scoped comparison links | Implemented |

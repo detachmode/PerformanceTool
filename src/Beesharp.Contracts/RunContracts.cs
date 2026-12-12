@@ -190,6 +190,8 @@ public enum RunTrimmedFlags
 /// <param name="TotalLogs">Total number of log rows stored for the run.</param>
 /// <param name="Error">Optional run-level error message.</param>
 /// <param name="TrimmedFlags">Bitmask indicating which data tiers were trimmed or shed for this run (brain 0077).</param>
+/// <param name="PlanName">Optional preset or plan name associated with this run.</param>
+/// <param name="StoredTraceCount">Traces fetched successfully with spans retained in this run.</param>
 public sealed record StoredRunSummary(
     string RunId,
     DateTimeOffset StartedUtc,
@@ -200,7 +202,9 @@ public sealed record StoredRunSummary(
     int FailedBees,
     long TotalLogs,
     string? Error,
-    RunTrimmedFlags TrimmedFlags = RunTrimmedFlags.None);
+    RunTrimmedFlags TrimmedFlags = RunTrimmedFlags.None,
+    string? PlanName = null,
+    int StoredTraceCount = 0);
 
 /// <summary>Full persisted execution details for one bee in <c>GET /api/runs/{runId}/bees/{sequence}</c>.</summary>
 /// <param name="RunId">Identifier of the run containing this bee.</param>

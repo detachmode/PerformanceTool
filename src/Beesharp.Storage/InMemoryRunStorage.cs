@@ -186,7 +186,9 @@ public sealed class InMemoryRunStorage : IRunStorage
         {
             var result = runs.Take(Math.Clamp(limit, 1, 500)).Select(r => new StoredRunSummary(
                 r.RunId, r.StartedUtc, r.FinishedUtc, r.State, r.ElapsedSeconds,
-                r.Bees.Count, r.FailedBees, r.Logs.Count, r.Error)).ToList();
+                r.Bees.Count, r.FailedBees, r.Logs.Count, r.Error,
+                PlanName: LoadPlan.SummarizeName(r.Plan),
+                StoredTraceCount: r.Traces.Values.Count(t => t.Fetch.Status == TraceFetchStatus.Found && t.Fetch.SpanCount > 0))).ToList();
             return Task.FromResult<IReadOnlyList<StoredRunSummary>>(result);
         }
     }

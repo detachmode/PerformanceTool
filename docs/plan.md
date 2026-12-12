@@ -8,6 +8,7 @@ Until the user is happy with the UI/UX, we build **UI drafts only, with fake dat
 work). The drafts are now the main pages of the Blazor WebAssembly client (`/`, `/editor`), driven by `FakeRunSource`; they are published to GitHub Pages. Iterate draft → screenshot → user feedback.
 
 ## Agent queue
+- **Done (2026-12-12)** 3D performance investigation with camera gestures, playback, endpoint comparisons and load analysis ([0085](brain/0085-performance-views.md)).
 - **Now (C, user request 2026-11-28):** one card look for the Overview's scenario cards in view and edit mode: same rounded corners, same header (name, subtitle on the next line), and a slight centered radial gradient behind the header so it stands out from the rest of the card (the user overrides brain 0018's "no gradients" here).
 - **Done (D, user request 2026-11-27):** non-linear duration slider (`DurationScale`, `Shared/DurationSlider`), value as time, typed forms, unit marks, usual-durations menu (0073). Screenshots `docs/screenshots/2026-11-27-duration-slider/`.
 - **Done (2026-11-27, user):** bluish dark theme in Grafana's tones (`--bg #181b1f`, `--panel #22252b`, `--panel2 #2c3038`, cool text and borders), preflight/shutdown strips back above the cards.
@@ -118,6 +119,8 @@ Look and labels:
 Open questions for the user (ask one at a time): what counts as "slow"; duration summary; call grouping.
 
 ## Done
+- [x] Workspace navigation, active run indicator, history table, run comparison, settings and inline scenario inspection (0083).
+- [x] Reuse completed Calls results and group retained simulation calls once per store revision (0084).
 - [x] Blazor Server app with a live bar chart, one bar per execution (brain 0001, 0002)
 - [x] Scenarios defined in code, mixed with parameters and runs per minute (brain 0003, 0004)
 - [x] Save/load presets (brain 0005)
@@ -202,3 +205,7 @@ Everything that shows data is clickable, inspectable, filterable and isolatable.
 - [ ] Test project in CI.
 - [ ] Ramp-up profiles (rate changes over time) instead of a constant rate.
 - [x] `[Secret]` parameters are not stored in presets; `${env:NAME}` placeholders are kept and resolved at run time.
+
+## Completed investigations
+- [x] Open a comparison cell during a live run and inspect downstream spans in a waterfall or a 3D service view (0086).
+- [x] Browse saved traces by run, bee, trace ID and selection reason (0086).

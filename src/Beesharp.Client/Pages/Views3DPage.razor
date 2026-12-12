@@ -17,13 +17,13 @@
 @{
     var snap = Sim.Current;
     var hasStepsScenarios = HasAnySteps(snap);
-    var activeRunHasPlayer = snap.Running || snap.Paused;
     var totalFinished = snap.Scenarios.Sum(x => x.Finished);
     var totalSlow = snap.Scenarios.Sum(x => x.SlowBees);
     var totalFailed = snap.Scenarios.Sum(x => x.Failed);
     var totalOk = Math.Max(0, totalFinished - totalSlow - totalFailed);
     var hasSceneData = activeKind switch
     {
+        Views3DKind.Regressions or Views3DKind.Bottlenecks => currentPayload?.Cells.Count > 0,
         Views3DKind.Terrain => terrainScene?.HasData ?? false,
         Views3DKind.Surface => surfaceScene?.HasData ?? false,
         Views3DKind.RunHistory => historyScene?.HasData ?? false,
@@ -33,56 +33,19 @@
     };
 }
 
-<div class="v3d-page @(activeRunHasPlayer ? "has-player" : "") @(Phone.IsPhone ? "v3d-phone" : "")">
+<div class="v3d-page @(expanded ? "wide" : "") @(hideInspector ? "no-panel" : "") @(selectedKey.HasValue ? "has-pick" : "") @(Phone.IsPhone ? "v3d-phone" : "")">
     <header class="v3d-topbar">
         <div class="seg" role="tablist" aria-label="3D view">
-            <button type="button"
-                    class="@(activeKind == Views3DKind.Terrain ? "on" : "")"
-                    role="tab"
-                    aria-selected="@Aria.Bool(activeKind == Views3DKind.Terrain)"
-                    @onclick="() => SetViewKind(Views3DKind.Terrain)">
-                1. Scenario Terrain
-            </button>
-            <button type="button"
-                    class="@(activeKind == Views3DKind.Surface ? "on" : "")"
-                    role="tab"
-                    aria-selected="@Aria.Bool(activeKind == Views3DKind.Surface)"
-                    @onclick="() => SetViewKind(Views3DKind.Surface)">
-                2. Latency Surface
-            </button>
-            <button type="button"
-                    class="@(activeKind == Views3DKind.RunHistory ? "on" : "")"
-                    role="tab"
-                    aria-selected="@Aria.Bool(activeKind == Views3DKind.RunHistory)"
-                    @onclick="() => SetViewKind(Views3DKind.RunHistory)">
-                3. Run History
-            </button>
-            <button type="button"
-                    class="@(activeKind == Views3DKind.ErrorCascade ? "on" : "")"
-                    role="tab"
-                    aria-selected="@Aria.Bool(activeKind == Views3DKind.ErrorCascade)"
-                    @onclick="() => SetViewKind(Views3DKind.ErrorCascade)">
-                4. Error Cascade
-            </button>
-            <button type="button"
-                    class="@(activeKind == Views3DKind.SwarmMatrix ? "on" : "")"
-                    role="tab"
-                    aria-selected="@Aria.Bool(activeKind == Views3DKind.SwarmMatrix)"
-                    @onclick="() => SetViewKind(Views3DKind.SwarmMatrix)">
-                5. Swarm: Dead or Alive
-            </button>
-            <button type="button"
-                    class="@(activeKind == Views3DKind.CallsMatrix ? "on" : "")"
-                    role="tab"
-                    aria-selected="@Aria.Bool(activeKind == Views3DKind.CallsMatrix)"
-                    @onclick="() => SetViewKind(Views3DKind.CallsMatrix)">
-                6. Calls Matrix
-            </button>
+            @foreach (var view in ViewNames)
+            {
+                <button type="button" role="tab" class="@(activeKind == view.Kind ? "on" : "")"
+                        aria-selected="@Aria.Bool(activeKind == view.Kind)" @onclick="() => SetViewKind(view.Kind)">@view.Name</button>
+            }
         </div>
 
         <div class="v3d-run-summary tnum" aria-label="Run totals">
             <span class="muted">@(DataMode.IsFakeMode ? "Fake" : ApiRun.IsViewingHistory ? "History" : "Live") · @Format.Time(snap.Elapsed)</span>
-            <span class="good">@Format.Num(totalOk) ok</span>
+            <span class="good">@Format.Num(totalOk) fast</span>
             <span class="warn">@Format.Num(totalSlow) slow</span>
             <span class="bad">@Format.Num(totalFailed) failed</span>
         </div>
@@ -90,17 +53,52 @@
         <div class="spacer"></div>
 
         <div class="seg v3d-cams" role="group" aria-label="Camera presets">
-            <button type="button" class="@(activePreset == CameraPreset.Iso ? "on" : "")" @onclick="() => SetCameraAsync(CameraPreset.Iso)">Isometric</button>
-            <button type="button" class="@(activePreset == CameraPreset.Top ? "on" : "")" @onclick="() => SetCameraAsync(CameraPreset.Top)">Top-Down (2D)</button>
+            <button type="button" class="@(activePreset == CameraPreset.Iso ? "on" : "")" @onclick="() => SetCameraAsync(CameraPreset.Iso)">Iso</button>
+            <button type="button" class="@(activePreset == CameraPreset.Top ? "on" : "")" @onclick="() => SetCameraAsync(CameraPreset.Top)">Top</button>
             <button type="button" class="@(activePreset == CameraPreset.Front ? "on" : "")" @onclick="() => SetCameraAsync(CameraPreset.Front)">Front</button>
             <button type="button" class="@(activePreset == CameraPreset.Side ? "on" : "")" @onclick="() => SetCameraAsync(CameraPreset.Side)">Side</button>
+        </div>
+        <div class="v3d-tools">
+            @if (snap.Running && activeKind != Views3DKind.Regressions)
+            {
+                <button class="chip" @onclick="ToggleFreeze">@(frozen ? "Resume" : "Freeze")</button>
+            }
+            <button class="chip" @onclick="() => hideInspector = !hideInspector" aria-pressed="@Aria.Bool(!hideInspector)">Inspector</button>
+            <button class="chip" @onclick="() => expanded = !expanded" aria-pressed="@Aria.Bool(expanded)">@(expanded ? "Exit" : "Fullscreen")</button>
         </div>
     </header>
 
     <div class="v3d-main">
         <div class="v3d-stage-wrap">
-            <div class="v3d-toolbar">
-                @if (activeKind == Views3DKind.Terrain)
+            <div class="v3d-toolbar" inert="@frozen">
+                @if (activeKind == Views3DKind.Bottlenecks)
+                {
+                    <select class="v3d-select" aria-label="Load by scenario" @bind="loadEntry" @bind:after="ResetAnalysis">
+                        <option value="">All scenarios</option>
+                        @for (int i = 0; i < snap.Count; i++)
+                        {
+                            <option value="@i">@snap.Labels[i]</option>
+                        }
+                    </select>
+                }
+                else if (activeKind == Views3DKind.Regressions)
+                {
+                    <div class="v3d-sub">
+                        <label>Baseline
+                            <select class="v3d-select" @bind="baseline" @bind:after="() => { comparisonPage = 0; ResetAnalysis(); }">
+                                @for (int i = 0; i < comparison.Count; i++)
+                                {
+                                    <option value="@i">@comparison[i].Label</option>
+                                }
+                            </select>
+                        </label>
+                        <select class="v3d-select" aria-label="Comparison metric" @bind="callsMatrixMetric" @bind:after="ResetAnalysis">
+                            <option value="P95">p95</option><option value="Avg">Avg</option><option value="Max">Max</option>
+                        </select>
+                        <button class="chip" disabled="@(comparing || DataMode.IsFakeMode)" @onclick="RefreshComparisonAsync">Refresh</button>
+                    </div>
+                }
+                else if (activeKind is Views3DKind.Terrain)
                 {
                     <div class="v3d-sub">
                         <button type="button"
@@ -259,7 +257,7 @@
                     </div>
                 }
 
-                @if (activeKind is not (Views3DKind.SwarmMatrix or Views3DKind.CallsMatrix))
+                @if (activeKind is not (Views3DKind.SwarmMatrix or Views3DKind.CallsMatrix or Views3DKind.Regressions))
                 {
                     <div class="v3d-sub v3d-res" role="group" aria-label="Grid resolution">
                         <button type="button"
@@ -283,16 +281,39 @@
                     </div>
                 }
 
-                <div class="v3d-hint">Drag to orbit · Scroll to zoom · Click any @(activeKind == Views3DKind.SwarmMatrix ? "step cell" : activeKind == Views3DKind.CallsMatrix ? "call cell" : "bar") to inspect</div>
             </div>
-
-            <canvas class="v3d-canvas" @ref="canvasEl" aria-label="Interactive 3D run chart"></canvas>
+            <canvas class="v3d-canvas" tabindex="0" @ref="canvasEl" aria-label="Interactive 3D run chart. Use arrows to orbit, Shift and arrows to pan, plus and minus to zoom, F to focus and Home to reset."></canvas>
+            <svg class="v3d-cube" viewBox="0 0 64 64" aria-hidden="true">
+                <path data-nav="top" d="M32 2 60 17 32 32 4 17Z"><title>Top view</title></path>
+                <path data-nav="front" d="M4 17 32 32 32 62 4 47Z"><title>Front view</title></path>
+                <path data-nav="side" d="M32 32 60 17 60 47 32 62Z"><title>Side view</title></path>
+                <text x="32" y="20">TOP</text><text x="18" y="42">F</text><text x="46" y="42">S</text>
+            </svg>
+            <div class="v3d-nav" role="group" aria-label="Camera controls">
+                <button data-nav="home" title="Reset camera (Home)" aria-label="Reset camera">⌂</button>
+                <button data-nav="in" title="Zoom in" aria-label="Zoom in">+</button>
+                <button data-nav="out" title="Zoom out" aria-label="Zoom out">−</button>
+                <button data-nav="focus" disabled="@(!selectedKey.HasValue)" title="Focus selection (F)" aria-label="Focus selection">◎</button>
+            </div>
+            <div class="v3d-play" hidden>
+                <button data-nav="play" aria-label="Replay timeline">▶</button>
+                <label>From <input type="range" min="0" step="1" aria-label="Start of time range" /></label>
+                <label>To <input type="range" min="0" step="1" aria-label="End of time range" /></label>
+                <output></output>
+                <select aria-label="Playback speed"><option>1×</option><option>2×</option><option>5×</option><option>10×</option></select>
+                <button data-nav="failure" title="Jump to next failure" aria-label="Next failure">Next fail</button>
+                <button data-nav="all" title="Show full run">All</button>
+            </div>
             <div class="v3d-tooltip" @ref="tooltipEl" role="status" aria-live="off"></div>
 
             @if (!hasSceneData)
             {
                 <div class="v3d-empty">
-                    @if (activeKind == Views3DKind.ErrorCascade)
+                    @if (activeKind == Views3DKind.Regressions)
+                    {
+                        <p>@(DataMode.IsFakeMode ? "Switch to live mode to compare stored runs." : comparing ? "Loading stored calls…" : comparisonMessage ?? "Two completed runs with shared call endpoints are needed.")</p>
+                    }
+                    else if (activeKind == Views3DKind.ErrorCascade)
                     {
                         <p>No errors recorded in this run yet.</p>
                     }
@@ -306,7 +327,7 @@
                     }
                     else if (snap.State == FakeRunState.Idle && totalFinished == 0 && !(activeKind == Views3DKind.RunHistory && historyScene is { Lanes.Count: > 1 }))
                     {
-                        <p>No run data yet. Start a run from the player bar or pick a stored run to explore it in 3D.</p>
+                        <p>Choose a recent run in the sidebar, then return to 3D Views. You can also explore stored runs in Regressions.</p>
                     }
                     else if (activeKind == Views3DKind.CallsMatrix)
                     {
@@ -328,7 +349,15 @@
             }
 
             <div class="v3d-legend" aria-hidden="true">
-                @if (activeKind == Views3DKind.ErrorCascade)
+                @if (activeKind == Views3DKind.Bottlenecks)
+                {
+                    <span style="color:#75b5ff">In flight</span><span class="good">Bees/s</span><span class="warn">p95</span><span class="bad">Failed %</span>
+                }
+                else if (activeKind == Views3DKind.Regressions)
+                {
+                    <span class="good">Faster</span><span>±5%</span><span class="bad">Slower</span><span style="color:#75b5ff">Baseline</span>
+                }
+                else if (activeKind == Views3DKind.ErrorCascade)
                 {
                     <span><i class="dot" style="background:var(--failed)"></i>Failed</span>
                     <span><i class="dot" style="background:#f88056"></i>Canceled</span>
@@ -363,10 +392,52 @@
 
         <aside class="v3d-sidebar" aria-label="3D Inspector">
             <section class="v3d-card">
-                <h3>Current View</h3>
-                @if (activeKind == Views3DKind.Terrain)
+                <h3>Current view</h3>
+                <p class="v3d-desc">@(Phone.IsPhone ? "Drag to rotate, pinch to zoom, slide two fingers to pan. Double-tap to focus." : "Drag to rotate · Right-drag to pan · Wheel to zoom · Double-click to focus")</p>
+                @if (activeKind == Views3DKind.Bottlenecks)
                 {
-                    <div class="v3d-view-title">1. Scenario &amp; Step Terrain</div>
+                    <div class="v3d-view-title">Bottlenecks</div>
+                    <details class="v3d-desc"><summary>How to read this view</summary>Concurrency is average bees in flight. Throughput and p95 use bees that finished in the window. A possible bottleneck needs two adjacent windows with at least 20 completions each, at least 10% more concurrency, at least 20% higher p95 and no more than 5% throughput growth.</details>
+                    <p class="v3d-desc">Each row scales to its own peak. Look for rising concurrency and bee p95 while completions level off. Select a window for exact values.</p>
+                    @if (windows.Length > 0)
+                    {
+                        @if (PerformanceAnalysis.PressureWindow(windows) is int pressure)
+                        {
+                            var before = windows[pressure-1];
+                            var after = windows[pressure];
+                            <button class="v3d-lane-btn" @onclick="() => SelectAnalysisCell(2, pressure)">Possible bottleneck · @after.Label</button>
+                            <p class="v3d-desc">Against the previous window, concurrency rose @((after.Concurrent / before.Concurrent - 1).ToString("P0")), p95 rose @((after.P95 / before.P95 - 1).ToString("P0")) and throughput changed by @((after.Throughput / before.Throughput - 1).ToString("P0")).</p>
+                        }
+                        var maxP95 = windows.Max(w => w.P95);
+                        var peak = Array.FindIndex(windows, w => w.P95 == maxP95);
+                        var worst = windows[peak];
+                        @if (worst.Completed > 0)
+                        {
+                            <button class="v3d-lane-btn" @onclick="() => SelectAnalysisCell(2, peak)">Peak p95 · @Format.Ms(worst.P95) · @worst.Label</button>
+                        }
+                    }
+                }
+                else if (activeKind == Views3DKind.Regressions)
+                {
+                    <div class="v3d-view-title">Endpoint regressions</div>
+                    <p class="v3d-desc">Height shows absolute % change against the baseline. Compare up to six completed runs. Only shared endpoints with a positive baseline appear. Plans and loads may differ.</p>
+                    @if (comparisonMessage is not null) { <p role="alert">@comparisonMessage</p> }
+                    @if (currentPayload is { TotalColumns: > 12 } cp)
+                    {
+                        <div class="v3d-actions">
+                            <button class="chip" disabled="@(comparisonPage == 0)" @onclick="() => { comparisonPage--; ResetAnalysis(); }">Previous</button>
+                            <span>@(comparisonPage + 1) / @((cp.TotalColumns + 11) / 12)</span>
+                            <button class="chip" disabled="@((comparisonPage + 1)*12 >= cp.TotalColumns)" @onclick="() => { comparisonPage++; ResetAnalysis(); }">Next</button>
+                        </div>
+                    }
+                    @if (currentPayload?.Cells.Where(c => c.AlertBadge).MaxBy(c => c.Height) is { } top)
+                    {
+                        <button class="v3d-lane-btn" @onclick="() => SelectAnalysisCell(top.LaneIndex, top.BucketIndex)">@top.BadgeText · @top.TooltipTitle</button>
+                    }
+                }
+                else if (activeKind == Views3DKind.Terrain)
+                {
+                    <div class="v3d-view-title">Scenario &amp; Step Terrain</div>
                     <p class="v3d-desc">
                         X = run time, Z = @(terrainGrouping == TerrainGrouping.Steps ? "declared steps" : "scenario entries"), Y = avg duration.
                         Switch to Top-Down (2D) for exact time alignment.
@@ -378,7 +449,7 @@
                 }
                 else if (activeKind == Views3DKind.Surface)
                 {
-                    <div class="v3d-view-title">2. Latency Distribution Surface</div>
+                    <div class="v3d-view-title">Latency Distribution Surface</div>
                     <p class="v3d-desc">
                         X = run time, Z = adaptive duration band, Y = bee count.
                         Shows cache-hit ridges vs slow/failed tail mountains over time.
@@ -386,7 +457,7 @@
                 }
                 else if (activeKind == Views3DKind.RunHistory)
                 {
-                    <div class="v3d-view-title">3. Run History</div>
+                    <div class="v3d-view-title">Run History</div>
                     <p class="v3d-desc">
                         X = shared run time, Z = runs (Current in front), Y = longest bee (<code class="v3d-code">MaxMs</code>).
                         Switch to Front view to stack the 2D scenario bar charts behind one another.
@@ -402,7 +473,7 @@
                 }
                 else if (activeKind == Views3DKind.ErrorCascade)
                 {
-                    <div class="v3d-view-title">4. Error Cascade</div>
+                    <div class="v3d-view-title">Error Cascade</div>
                     <p class="v3d-desc">
                         X = run time, Z = distinct error signature (up to 8), Y = failure count.
                         Shows which failure appeared first and what cascaded afterwards.
@@ -427,7 +498,7 @@
                         CallsMatrixMetric.Max => "Max ms",
                         _ => "p95 ms",
                     };
-                    <div class="v3d-view-title">6. Calls Matrix</div>
+                    <div class="v3d-view-title">Calls Matrix</div>
                     <p class="v3d-desc">
                         X = distinct calls &amp; endpoints (top @Views3DProjection.MaxCallsMatrixColumns), Z = scenario entries, Y = @metricLabel.
                         Dashed floor pads mark endpoints a scenario did not call.
@@ -455,7 +526,7 @@
                         SwarmDisplayMode.FailedOnly => "Isolates failing (scenario, step) cells in coral red so the breaking step jumps out.",
                         _ => "X = declared steps, Z = all scenarios, Y = live in-flight bees (blue → amber) topped with failed bees (red). Forward skips/repeats arc above; back-loops dip underneath.",
                     };
-                    <div class="v3d-view-title">5. Swarm: Dead or Alive</div>
+                    <div class="v3d-view-title">Swarm: Dead or Alive</div>
                     <div class="v3d-desc" style="font-weight:600;color:var(--text);margin-bottom:.2rem;">@modeTitle</div>
                     <p class="v3d-desc">@modeDesc</p>
                     @if (swarmScene is { Arcs.Count: > 0 } swInfo)
@@ -470,7 +541,23 @@
             </section>
 
             <section class="v3d-card">
-                @if (activeKind == Views3DKind.RunHistory)
+                @if (activeKind is Views3DKind.Regressions or Views3DKind.Bottlenecks)
+                {
+                    <h3>@(activeKind == Views3DKind.Regressions ? "Runs" : "Metrics")</h3>
+                    <div class="v3d-lane-list">
+                        @foreach (var row in currentPayload?.Lanes ?? [])
+                        {
+                            <button class="v3d-lane-btn @(isolatedLane == row.Index ? "isolated" : "")" @onclick="() => ToggleIsolatedLaneAsync(row.Index)">
+                                <span>@row.Name</span>
+                                @if (activeKind == Views3DKind.Regressions)
+                                {
+                                    <small>@comparison[row.Index].Run.PlanName · @comparison[row.Index].Run.TotalBees bees</small>
+                                }
+                            </button>
+                        }
+                    </div>
+                }
+                else if (activeKind == Views3DKind.RunHistory)
                 {
                     var allCandidates = VisibleHistoryCandidates();
                     var hiddenDiffCount = historySameSetupOnly ? AllHistoryCandidates().Count(c => !c.SetupMatches) : 0;
@@ -633,9 +720,48 @@
                 }
             </section>
 
-            <section class="v3d-card">
-                <h3>Selection Inspector</h3>
-                @if (activeKind == Views3DKind.Terrain && selectedTerrainCell is { } tc)
+            <section class="v3d-card v3d-selection">
+                <div class="v3d-grip" role="presentation"></div>
+                <div class="v3d-inspect-head">
+                    <h3>Selection</h3>
+                    @if (selectedKey is { } key)
+                    {
+                        <button class="chip" @onclick="() => ToggleIsolatedLaneAsync(key.LaneIndex)">@(isolatedLane == key.LaneIndex ? "Show all" : "Isolate")</button>
+                        <button class="chip" aria-label="Clear selection" @onclick="() => selectedKey = null">✕</button>
+                    }
+                </div>
+                @if (activeKind == Views3DKind.Bottlenecks && selectedKey is { } pos && pos.BucketIndex < windows.Length)
+                {
+                    var w = windows[pos.BucketIndex];
+                    <div class="v3d-sel-title">@w.Label</div>
+                    <div class="v3d-stat-grid">
+                        <div class="v3d-stat"><div class="k">Avg in flight</div><div class="v">@w.Concurrent.ToString("0.##")</div></div>
+                        <div class="v3d-stat"><div class="k">Bees / s</div><div class="v">@w.Throughput.ToString("0.##")</div></div>
+                        <div class="v3d-stat"><div class="k">Bee p95</div><div class="v">@(w.Completed > 0 ? Format.Ms(w.P95) : "—")</div></div>
+                        <div class="v3d-stat"><div class="k">Failed</div><div class="v">@(w.Completed > 0 ? $"{w.FailureRate:0.#}%" : "—")</div></div>
+                    </div>
+                    <p class="v3d-desc">@w.Completed completed · @w.Slow slow · @w.Failed failed</p>
+                    <div class="v3d-actions">
+                        <button class="chip" @onclick="() => Calls.Show(CallsFilter.None.WithEntry(loadEntry).WithTimeWindow(w.From, w.To))">Calls in window →</button>
+                    </div>
+                }
+                else if (activeKind == Views3DKind.Regressions && selectedKey is { } rc &&
+                    currentPayload?.Cells.FirstOrDefault(c => c.LaneIndex == rc.LaneIndex && c.BucketIndex == rc.BucketIndex) is { } change)
+                {
+                    var run = comparison[rc.LaneIndex].Run;
+                    <div class="v3d-sel-title">@change.TooltipTitle</div>
+                    <p class="v3d-desc">@(run.PlanName ?? "Custom plan")</p>
+                    <div class="v3d-stat-grid">
+                        @foreach (var row in change.TooltipRows)
+                        {
+                            <div class="v3d-stat"><div class="k">@row.Label</div><div class="v">@row.Value</div></div>
+                        }
+                    </div>
+                    <div class="v3d-actions">
+                        <button class="chip" disabled="@(Sim.IsRunning || loadingStoredRun)" @onclick="() => OpenComparedEndpointAsync(run.RunId, change.TooltipTitle)">Open calls →</button>
+                    </div>
+                }
+                else if (activeKind == Views3DKind.Terrain && selectedTerrainCell is { } tc)
                 {
                     var laneName = terrainScene is not null && tc.LaneIndex < terrainScene.Lanes.Count
                         ? terrainScene.Lanes[tc.LaneIndex].Name
@@ -676,6 +802,7 @@
                         {
                             <button type="button" class="chip" @onclick="() => OpenBeeDrawer(tc.Entry, seq)">Bee B@(seq + 1)</button>
                         }
+                        <button class="chip" @onclick="() => Calls.Show(CallsFilter.None.WithEntry(tc.Entry).WithTimeWindow(tc.FromSec, tc.ToSec))">Calls in window →</button>
                         <button type="button" class="chip" @onclick="() => OpenTerrainLogs(tc)">View Logs →</button>
                     </div>
                 }
@@ -724,7 +851,7 @@
                             <button type="button" class="chip" @onclick="() => OpenBeeDrawer(bEntry, seq)">Bee B@(seq + 1)</button>
                         }
                         <button type="button" class="chip" @onclick="() => OpenSurfaceLogs(sc)">View Logs →</button>
-                        <button type="button" class="chip" @onclick="() => OpenSurfaceCalls(sc)">Filter /calls →</button>
+                        <button type="button" class="chip" @onclick="() => OpenSurfaceCalls(sc)">Calls in window →</button>
                     </div>
                 }
                 else if (activeKind == Views3DKind.RunHistory && selectedHistoryCell is { } hc && historyScene is not null && hc.LaneIndex < historyScene.Lanes.Count)
@@ -823,7 +950,17 @@
                         </div>
                     </div>
                     <div class="v3d-err-box">@ec.Signature</div>
+                    @if (errorScene is not null)
+                    {
+                        <h3>Other errors in this window</h3>
+                        <p class="v3d-desc">Timing alone does not establish a dependency.</p>
+                        @foreach (var other in errorScene.Grid.SelectMany(row => row).Where(c => c.BucketIndex == ec.BucketIndex && c.LaneIndex != ec.LaneIndex && c.Count > 0).OrderBy(c => c.FirstOccurrenceSec).Take(5))
+                        {
+                            <button class="v3d-lane-btn" @onclick="() => SelectAnalysisCell(other.LaneIndex, other.BucketIndex)">@other.DisplayLabel · @other.Count</button>
+                        }
+                    }
                     <div class="v3d-actions">
+                        <button class="chip" @onclick="() => Calls.Show(CallsFilter.None.WithEntry(errorScenarioFilter).WithTimeWindow(ec.FromSec, ec.ToSec))">Calls in window →</button>
                         <a class="chip" href="@errorLogsFilter.Href()" @onclick="() => Logs.Last = errorLogsFilter">View Error Logs →</a>
                         @if (targetEntry is { } entry)
                         {
@@ -914,8 +1051,8 @@
                         <div class="v3d-err-box">@cmc.SampleError</div>
                     }
                     <div class="v3d-actions">
-                        <button type="button" class="chip" @onclick="() => OpenCallsMatrixCalls(cmc)">Open /calls →</button>
-                        <a class="chip" href="@ScenarioLink.Href(cmc.Entry, BuildCallsMatrixScenarioFilter(cmc))">Open /scenario/@(cmc.Entry + 1) →</a>
+                        <button type="button" class="chip" @onclick="() => OpenCallsMatrixCalls(cmc)">Open calls →</button>
+                        <a class="chip" href="@ScenarioLink.Href(cmc.Entry, BuildCallsMatrixScenarioFilter(cmc))">Open scenario →</a>
                         @if (cmc.SampleBeeSequence is { } seq)
                         {
                             <button type="button" class="chip" @onclick="() => OpenBeeDrawer(cmc.Entry, seq)">Bee B@(seq + 1)</button>
@@ -973,6 +1110,145 @@
     private IJSObjectReference? module;
     private IJSObjectReference? handle;
     private DotNetObjectReference<Views3DPage>? self;
+
+    private static readonly (Views3DKind Kind, string Name)[] ViewNames =
+    [
+        (Views3DKind.Terrain, "Terrain"), (Views3DKind.Bottlenecks, "Bottlenecks"),
+        (Views3DKind.Regressions, "Regressions"), (Views3DKind.ErrorCascade, "Errors"),
+        (Views3DKind.Surface, "Latency"), (Views3DKind.RunHistory, "Run history"),
+        (Views3DKind.SwarmMatrix, "Swarm"), (Views3DKind.CallsMatrix, "Calls")
+    ];
+
+    private LoadWindow[] windows = [];
+    private int? loadEntry;
+    private List<EndpointRun> comparison = [];
+    private int baseline, comparisonPage;
+    private bool comparing, frozen, expanded, hideInspector;
+    private string? comparisonMessage;
+    private readonly CancellationTokenSource comparisonCts = new();
+    private double TimelineDuration => activeKind switch
+    {
+        Views3DKind.Terrain => terrainScene?.RunDurationSec ?? 0,
+        Views3DKind.Surface => surfaceScene?.RunDurationSec ?? 0,
+        Views3DKind.RunHistory => historyScene?.MaxDurationSec ?? 0,
+        Views3DKind.ErrorCascade => errorScene?.RunDurationSec ?? 0,
+        Views3DKind.Bottlenecks => windows.LastOrDefault()?.To ?? 0,
+        _ => 0
+    };
+
+    // Send one real failing lane per time bucket, independent of palette or rendering order.
+    private int[] FailureLanes()
+    {
+        if (TimelineDuration <= 0) return [];
+        var lanes = Enumerable.Repeat(-1, CurrentBucketCount()).ToArray();
+        void Mark(int bucket, int lane)
+        {
+            if (lanes[bucket] < 0) lanes[bucket] = lane;
+        }
+        switch (activeKind)
+        {
+            case Views3DKind.Terrain:
+                foreach (var row in terrainScene!.Grid)
+                    foreach (var c in row) if (c.FailedCount > 0) Mark(c.BucketIndex, c.LaneIndex);
+                break;
+            case Views3DKind.Surface:
+                foreach (var row in surfaceScene!.Grid)
+                    foreach (var c in row) if (c.FailedCount > 0) Mark(c.BucketIndex, c.BandIndex);
+                break;
+            case Views3DKind.RunHistory:
+                foreach (var row in historyScene!.Grid)
+                    foreach (var c in row) if (c.FailedCount > 0) Mark(c.BucketIndex, c.LaneIndex);
+                break;
+            case Views3DKind.ErrorCascade:
+                foreach (var row in errorScene!.Grid)
+                    foreach (var c in row) if (c.Count > 0) Mark(c.BucketIndex, c.LaneIndex);
+                break;
+            case Views3DKind.Bottlenecks:
+                for (int i = 0; i < windows.Length; i++) if (windows[i].Failed > 0) Mark(i, 3);
+                break;
+        }
+        return lanes;
+    }
+
+    private void ResetAnalysis()
+    {
+        frozen = false;
+        selectedKey = null;
+        isolatedLane = null;
+        RebuildScene();
+    }
+
+    private async Task RefreshComparisonAsync()
+    {
+        if (comparing || DataMode.IsFakeMode) return;
+        comparing = true;
+        comparisonMessage = null;
+        var ct = comparisonCts.Token;
+        try
+        {
+            var stored = await ApiRun.ListRunsAsync(40, ct);
+            var recent = stored.Where(r => r.FinishedUtc.HasValue)
+                .OrderByDescending(r => r.StartedUtc).Take(6).ToList();
+            var active = stored.Find(r => r.RunId == ApiRun.CurrentRunId && r.FinishedUtc.HasValue);
+            if (active is not null && !recent.Contains(active))
+                recent[^1] = active;
+            var results = await Task.WhenAll(recent.Select(async run =>
+            {
+                var response = await ApiRun.GetCallEndpointsForRunAsync(run.RunId, ct);
+                return new EndpointRun(run, (response?.Endpoints ?? []).ToDictionary(e => e.Endpoint, StringComparer.OrdinalIgnoreCase));
+            }));
+            if (disposed || DataMode.IsFakeMode) return;
+            comparison = results.Where(r => r.Endpoints.Count > 0).OrderBy(r => r.Run.StartedUtc).ToList();
+            baseline = comparisonPage = 0;
+            if (activeKind == Views3DKind.Regressions) ResetAnalysis();
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
+        catch (Exception) { comparisonMessage = "Couldn’t load call summaries. Refresh to try again."; }
+        finally
+        {
+            comparing = false;
+            if (!disposed) await InvokeAsync(StateHasChanged);
+        }
+    }
+
+    private async Task OpenComparedEndpointAsync(string runId, string endpoint)
+    {
+        if (Sim.IsRunning || loadingStoredRun || DataMode.IsFakeMode) return;
+        loadingStoredRun = true;
+        try
+        {
+            if (ApiRun.CurrentRunId != runId) await ApiRun.LoadStoredRunAsync(runId);
+            if (ApiRun.CurrentRunId == runId) Calls.Show(endpoint);
+            else comparisonMessage = "Couldn’t open that run. Refresh and retry.";
+        }
+        finally { loadingStoredRun = false; }
+    }
+
+    private void SelectAnalysisCell(int lane, int bucket)
+    {
+        selectedKey = (lane, bucket);
+        hideInspector = false;
+    }
+
+    private void ToggleFreeze()
+    {
+        frozen = !frozen;
+        if (!frozen) RebuildScene();
+    }
+
+    [JSInvokable]
+    public void OnIsolate(int lane)
+    {
+        isolatedLane = isolatedLane == lane ? null : lane;
+        StateHasChanged();
+    }
+
+    [JSInvokable]
+    public void OnExitExpanded()
+    {
+        expanded = false;
+        StateHasChanged();
+    }
 
     private Views3DKind activeKind = Views3DKind.Terrain;
     private TerrainGrouping terrainGrouping = TerrainGrouping.Scenarios;
@@ -1082,6 +1358,7 @@
 
         if (handle is null)
         {
+            if (!firstRender) return;
             try
             {
                 module ??= await JS.InvokeAsync<IJSObjectReference>("import", "./views-3d.js");
@@ -1100,43 +1377,44 @@
             catch (InvalidOperationException) { return; }
         }
 
-        if (handle is null) return;
+        if (disposed || handle is not { } chart) return;
 
-        if (pushedSceneRevision != sceneRevision && currentPayload is not null)
+        if (!disposed && pushedSceneRevision != sceneRevision && currentPayload is not null)
         {
             pushedSceneRevision = sceneRevision;
-            try { await handle.InvokeVoidAsync("setScene", currentPayload); }
+            try { await chart.InvokeVoidAsync("setScene", currentPayload, TimelineDuration,
+                FailureLanes()); }
             catch (JSException) { }
             catch (JSDisconnectedException) { }
             catch (InvalidOperationException) { }
         }
 
-        if (pushedIsolatedLane != isolatedLane)
+        if (!disposed && pushedIsolatedLane != isolatedLane)
         {
             pushedIsolatedLane = isolatedLane;
-            try { await handle.InvokeVoidAsync("setIsolated", isolatedLane); }
+            try { await chart.InvokeVoidAsync("setIsolated", isolatedLane); }
             catch (JSException) { }
             catch (JSDisconnectedException) { }
             catch (InvalidOperationException) { }
         }
 
-        if (pushedSelectedKey != selectedKey)
+        if (!disposed && pushedSelectedKey != selectedKey)
         {
             pushedSelectedKey = selectedKey;
             try
             {
-                if (selectedKey is { } sk) await handle.InvokeVoidAsync("setSelected", sk.LaneIndex, sk.BucketIndex);
-                else await handle.InvokeVoidAsync("setSelected", null, null);
+                if (selectedKey is { } sk) await chart.InvokeVoidAsync("setSelected", sk.LaneIndex, sk.BucketIndex);
+                else await chart.InvokeVoidAsync("setSelected", null, null);
             }
             catch (JSException) { }
             catch (JSDisconnectedException) { }
             catch (InvalidOperationException) { }
         }
 
-        if (pushedShowArcs != showJumpArcs)
+        if (!disposed && pushedShowArcs != showJumpArcs)
         {
             pushedShowArcs = showJumpArcs;
-            try { await handle.InvokeVoidAsync("setShowArcs", showJumpArcs); }
+            try { await chart.InvokeVoidAsync("setShowArcs", showJumpArcs); }
             catch (JSException) { }
             catch (JSDisconnectedException) { }
             catch (InvalidOperationException) { }
@@ -1148,6 +1426,14 @@
     {
         selectedKey = laneIndex is { } l && bucketIndex is { } b ? (l, b) : null;
         pushedSelectedKey = selectedKey;
+        if (selectedKey.HasValue) hideInspector = false;
+        StateHasChanged();
+    }
+
+    [JSInvokable]
+    public void OnPresetChanged(string? name)
+    {
+        activePreset = Enum.TryParse<CameraPreset>(name, true, out var preset) ? preset : null;
         StateHasChanged();
     }
 
@@ -1163,6 +1449,9 @@
     {
         if (activeKind == kind) return;
         activeKind = kind;
+        frozen = false;
+        activePreset = null;
+        if (kind == Views3DKind.Regressions && comparison.Count == 0) _ = RefreshComparisonAsync();
         isolatedLane = null;
         selectedKey = null;
         RebuildScene();
@@ -1284,6 +1573,7 @@
 
     private int CurrentBucketCount() => activeKind switch
     {
+        Views3DKind.Regressions or Views3DKind.Bottlenecks => currentPayload?.TimeBuckets ?? 0,
         Views3DKind.Terrain => terrainScene?.TimeBuckets ?? 0,
         Views3DKind.Surface => surfaceScene?.TimeBuckets ?? 0,
         Views3DKind.RunHistory => historyScene?.TimeBuckets ?? 0,
@@ -1294,6 +1584,7 @@
 
     private int CurrentLaneCount() => activeKind switch
     {
+        Views3DKind.Regressions or Views3DKind.Bottlenecks => currentPayload?.Lanes.Count ?? 0,
         Views3DKind.Terrain => terrainScene?.Lanes.Count ?? 0,
         Views3DKind.Surface => surfaceScene?.Bands.Count ?? 0,
         Views3DKind.RunHistory => historyScene?.Lanes.Count ?? 0,
@@ -1433,6 +1724,7 @@
     private void RebuildScene()
     {
         var snap = Sim.Current;
+        if (frozen && snap.Running && lastRunId == ApiRun.CurrentRunId && lastFakeMode == DataMode.IsFakeMode) return;
         var fakeModeChanged = lastFakeMode != DataMode.IsFakeMode;
         var modeOrRunChanged = fakeModeChanged
             || !string.Equals(lastRunId, ApiRun.CurrentRunId, StringComparison.Ordinal)
@@ -1442,8 +1734,16 @@
         lastFakeMode = DataMode.IsFakeMode;
         lastRunId = ApiRun.CurrentRunId;
 
+        if (modeOrRunChanged && !loadingStoredRun)
+        {
+            comparison.Clear();
+            baseline = comparisonPage = 0;
+            if (activeKind == Views3DKind.Regressions && !DataMode.IsFakeMode) _ = RefreshComparisonAsync();
+        }
         if (modeOrRunChanged)
         {
+            frozen = false;
+            selectedKey = null;
             historyLoadedForKey = null;
             callsMatrixLoadedForKey = null;
             lastCallsMatrixFetchTick = 0;
@@ -1452,7 +1752,17 @@
                 selectedHistoryRunIds = null;
         }
 
-        if (activeKind == Views3DKind.Terrain)
+        if (activeKind == Views3DKind.Regressions)
+        {
+            currentPayload = PerformanceAnalysis.Compare(comparison, baseline, callsMatrixMetric, comparisonPage);
+        }
+        else if (activeKind == Views3DKind.Bottlenecks)
+        {
+            if (loadEntry >= snap.Count) loadEntry = null;
+            windows = PerformanceAnalysis.Windows(snap, gridBucketOverride ?? 24, loadEntry);
+            currentPayload = PerformanceAnalysis.Load(windows);
+        }
+        else if (activeKind == Views3DKind.Terrain)
         {
             terrainScene = Views3DProjection.BuildTerrain(snap, terrainGrouping, selectedStepScenario, gridBucketOverride);
             if (terrainGrouping == TerrainGrouping.Steps && terrainScene.ScenarioEntry is { } resolved)
@@ -1738,9 +2048,10 @@
 
     private void OnRunChanged()
     {
-        if (disposed) return;
+        if (disposed || loadingStoredRun) return;
         var now = Environment.TickCount64;
         var stateChanged = Sim.Current.State != lastRunState;
+        if (frozen && !stateChanged && lastRunId == ApiRun.CurrentRunId && lastFakeMode == DataMode.IsFakeMode) return;
 
         if (stateChanged || now - lastRebuildTick >= 250)
         {
@@ -1981,6 +2292,8 @@
     public async ValueTask DisposeAsync()
     {
         disposed = true;
+        comparisonCts.Cancel();
+        comparisonCts.Dispose();
         Sim.Changed -= OnRunChanged;
         Phone.Changed -= OnPhoneChanged;
 

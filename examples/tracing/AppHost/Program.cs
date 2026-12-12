@@ -40,6 +40,21 @@ Directory.CreateDirectory(scripts);
 Directory.CreateDirectory(presets);
 Directory.CreateDirectory(environments);
 
+// Seed a default environment wired to the AppHost's Jaeger instance so runs collect and store traces automatically when selected.
+var localJaegerEnvPath = Path.Combine(environments, "Local Jaeger.json");
+if (!File.Exists(localJaegerEnvPath))
+{
+    File.WriteAllText(localJaegerEnvPath, """
+        {
+          "name": "Local Jaeger",
+          "variables": [
+            { "key": "TraceStore.Kind", "value": "jaeger" },
+            { "key": "TraceStore.Url", "value": "http://localhost:16687" }
+          ]
+        }
+        """);
+}
+
 // Point the compiled Beesharp.Host scenarios at local shop-api (http://localhost:5292)
 // so pressing Play in Beesharp works immediately out of the box.
 const string shopApiLocalUrl = "http://localhost:5292";

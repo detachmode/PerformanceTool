@@ -1,0 +1,66 @@
+@implements IDisposable
+@inject NavigationManager Nav
+@inject IRunSource Sim
+@inject ApiRunSource Api
+@inject DataModeState Mode
+@inject Beesharp.Client.Assistant.AssistantState Assistant
+
+@{
+    var address = Nav.ToBaseRelativePath(Nav.Uri);
+    var scenario = ScenarioLink.IndexOf(address).HasValue;
+    var run = Sim.Current;
+}
+@if (!run.IsIdlePlan || !address.StartsWith("overview", StringComparison.OrdinalIgnoreCase))
+{
+    <section class="run-context" aria-label="Run navigation and controls">
+        <nav class="nav" aria-label="Run views">
+            <NavLink class="@(scenario ? "nav-item active" : "nav-item")" href="overview" @onclick="Assistant.CloseIfMobileAsync"><AppIcon Name="chart" Size="16" />Overview</NavLink>
+            <NavLink class="nav-item" href="calls" @onclick="Assistant.CloseIfMobileAsync"><AppIcon Name="calls" Size="16" />Calls</NavLink>
+            <NavLink class="nav-item" href="logs" @onclick="Assistant.CloseIfMobileAsync"><AppIcon Name="logs" Size="16" />Logs</NavLink>
+            <NavLink class="nav-item" href="environment" @onclick="Assistant.CloseIfMobileAsync"><AppIcon Name="runtime" Size="16" />Runtime data</NavLink>
+        </nav>
+        @if (Sim.IsRunning)
+        {
+            <RunControls Paused="run.Paused" Disabled="@(run.Shutdown?.IsRunning == true)" />
+        }
+        @if (!Mode.IsFakeMode && !string.IsNullOrEmpty(Api.CurrentRunId))
+        {
+            <a class="run-export" href="@($"api/runs/{Uri.EscapeDataString(Api.CurrentRunId)}/export?format=parquet")" download title="Export run as Parquet (.zip)" aria-label="Export run">
+                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 15v6h16v-6"/></svg>
+                <span>Export</span>
+            </a>
+        }
+    </section>
+}
+
+@code {
+    // Let the overview paint first. Only the completed simulation needs local aggregation.
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender || !Mode.IsFakeMode || Sim.Current.State != FakeRunState.Finished) return;
+        var store = Sim.Current.Store;
+        if (store.HasCallIndex) return;
+        await Task.Delay(150);
+        if (Mode.IsFakeMode && Sim.Current.Store == store && Sim.Current.State == FakeRunState.Finished)
+            _ = store.CallIndex;
+    }
+
+    protected override void OnInitialized()
+    {
+        Nav.LocationChanged += OnLocation;
+        Sim.Changed += Refresh;
+        Mode.Changed += Refresh;
+        Api.Changed += Refresh;
+    }
+
+    private void OnLocation(object? sender, LocationChangedEventArgs e) => Refresh();
+    private void Refresh() => _ = InvokeAsync(StateHasChanged);
+
+    public void Dispose()
+    {
+        Nav.LocationChanged -= OnLocation;
+        Sim.Changed -= Refresh;
+        Mode.Changed -= Refresh;
+        Api.Changed -= Refresh;
+    }
+}

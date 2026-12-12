@@ -18,8 +18,8 @@
     var stepsDecl = s.StepsOf(Index);   // the declared steps (brain 0056); none = the scenario looks as before
     var hasSteps = stepsDecl.Any;
     var allBees = s.Store.Bees(Index);
-    var bees = FilteredBees(allBees, view.Finished);   // the step filter narrows the finished bees; without one this is the store's list
-    var fin = stepFilter is null ? view.Finished : bees.Count;
+    var bees = FilteredBees(allBees, view.Finished);   // the step / tail filter narrows the finished bees; without one this is the store's list
+    var fin = stepFilter is null && tailMs is null ? view.Finished : bees.Count;
     curBees = bees;
     var label = s.Labels[Index];
     var actual = s.Elapsed > 0 ? view.Starts / (s.Elapsed / 60) : 0;
@@ -64,7 +64,7 @@
         <div class="scn-tabs" role="tablist" aria-label="Scenario view">
             @if (hasSteps)
             {
-                <button type="button" role="tab" class="scn-tab @(shownTab == PhoneTab.Steps ? "on" : "")" aria-selected="@Aria.Bool(shownTab == PhoneTab.Steps)" @onclick="() => SetTab(PhoneTab.Steps)">Steps</button>
+                <button type="button" role="tab" class="scn-tab @(shownTab == PhoneTab.Steps ? "on" : "")" aria-selected="@Aria.Bool(shownTab == PhoneTab.Steps)" @onclick="() => SetTab(PhoneTab.Steps)"><AppIcon Name="steps" Size="16" /> Steps</button>
             }
             <button type="button" role="tab" class="scn-tab @(shownTab == PhoneTab.Chart ? "on" : "")" aria-selected="@Aria.Bool(shownTab == PhoneTab.Chart)" @onclick="() => SetTab(PhoneTab.Chart)">Chart</button>
             <button type="button" role="tab" class="scn-tab @(shownTab == PhoneTab.Bees ? "on" : "")" aria-selected="@Aria.Bool(shownTab == PhoneTab.Bees)" @onclick="() => SetTab(PhoneTab.Bees)">Bees<span class="n">@Format.Num(sideRows.Count)</span></button>
@@ -171,9 +171,9 @@
                 <button type="button" class="chip scn-x" @onclick="ResetZoom" title="Back to the whole run (live)">@Format.Time(ws.From)@(ws.Follow ? " → now" : $" – {Format.Time(ws.To)}") <i aria-hidden="true">✕</i></button>
             }
 
-            @if (groupSel is not null && shownTab == PhoneTab.Bees)
+            @if (groupSel is not null && (!Phone.IsPhone || shownTab == PhoneTab.Bees))
             {
-                <button type="button" class="chip scn-x" @onclick="() => groupSel = null">Group · @Format.Plural(sideRows.Count, "bee", "bees") ✕</button>
+                <button type="button" class="chip scn-x" @onclick="() => groupSel = null">Selected bar · @Format.Plural(sideRows.Count, "bee", "bees") <i aria-hidden="true">✕</i></button>
             }
             <span class="spacer"></span>
             @if (StepCount(view) > 0)
@@ -211,8 +211,8 @@
             </div>
 
             <DockZoom @ref="zoom" Select="true" OnPick="PickKey" OnGroup="InspectGroup" OnAim="SetAiming"
-                      OnZoom="PinchZoom" Bees="bees" Count="fin" Running="runningAll" Filter="show" Elapsed="s.Elapsed"
-                      From="vf" To="vt" Sequence="selSeq" InGroup="@(groupSel is not null)" BurstInterval="interval"
+                      OnZoom="PinchZoom" Bees="bees" Count="fin" Running="@(tailMs is null ? runningAll : [])" Filter="show" Elapsed="s.Elapsed"
+                      From="vf" To="vt" Sequence="selSeq" InGroup="@(Phone.IsPhone && groupSel is not null)" BurstInterval="interval"
                       Magnify="Settings.Magnify" Strength="Settings.Zoom" Limit="Settings.MaxBars" class="dock-panel">
                 <canvas class="dock-overview" tabindex="0" role="slider" aria-label="Time window" aria-valuemin="0"></canvas>
                 <canvas class="dock-plot" tabindex="0" aria-label="Bee durations. Use arrow keys to preview and Enter to inspect."></canvas>
@@ -232,9 +232,9 @@
             </DockZoom>
             </div>
             <p class="chart-note muted">
-                @if (groupSel is not null) { <text>Browse individual bees. Back restores the same time window.</text> }
+                @if (Phone.IsPhone && groupSel is not null) { <text>Browse individual bees. Back restores the same time window.</text> }
                 else if (Phone.IsPhone) { <text>Drag the handle to preview. Hold at an edge to scroll. Swipe the bars to pan or pinch to zoom.</text> }
-                else { <text>Drag the handle or use ← → to preview. Hold at an edge to scroll. Shift-drag to zoom. Double-click or press Enter to inspect.</text> }
+                else { <text>Click a bar to select its bees below. Drag to pan, Shift-drag to zoom, ← → to step.</text> }
             </p>
         }
         <div class="scn-list" aria-label="Bees in view" @onpointerenter="() => listHover = true" @onpointerleave="() => listHover = false" @onkeydown="OnListKey">
@@ -348,7 +348,7 @@
     /// <summary>Scenario steps (brain 0056): the active filter (failed at / in flight in a step), and the finished bees as filtered at the last render.</summary>
     private StepFilter? stepFilter;
     private IReadOnlyList<BeeRecord> curBees = [];
-    private (StepFilter? Filter, int Count) fbKey = (null, -1);
+    private (StepFilter? Filter, double? TailMs, int Count) fbKey = (null, null, -1);
     private IReadOnlyList<BeeRecord> fbList = [];
     private ScenarioFilter? notified;
     /// <summary>The bee picked by default (the first of the list): not the user's choice, so it stays out of the address.</summary>
@@ -360,10 +360,24 @@
 
     private IReadOnlyList<BeeRecord> FilteredBees(IReadOnlyList<BeeRecord> all, int count)
     {
-        if (stepFilter is not { } f) return all;
-        if (fbKey.Filter == f && fbKey.Count == count) return fbList;
-        fbList = StepLogic.FilterFinished(all, count, f);
-        fbKey = (f, count);
+        if (stepFilter is null && tailMs is null) return all;
+        if (fbKey.Filter == stepFilter && fbKey.TailMs == tailMs && fbKey.Count == count) return fbList;
+        var baseList = stepFilter is { } f ? StepLogic.FilterFinished(all, count, f) : all;
+        var n = stepFilter is null ? Math.Min(count, baseList.Count) : baseList.Count;
+        if (tailMs is { } minMs)
+        {
+            var filtered = new List<BeeRecord>();
+            for (var i = 0; i < n; i++)
+            {
+                if (baseList[i].DurationMs >= minMs) filtered.Add(baseList[i]);
+            }
+            fbList = filtered;
+        }
+        else
+        {
+            fbList = baseList;
+        }
+        fbKey = (stepFilter, tailMs, count);
         return fbList;
     }
 
@@ -387,7 +401,7 @@
         show = BeeShow.All; tailMs = null; groupSel = null; selected = null; selRunning = null; lastSelectedRunning = null;
         statsCount = -1; statsKey = (double.NaN, 0);
         sideKey = (double.NaN, 0, BeeShow.All, null, null);
-        fbKey = (null, -1);
+        fbKey = (null, null, -1);
     }
 
     private BeeRecord? selected;
@@ -648,7 +662,7 @@
         selected = null; selRunning = null; lastSelectedRunning = null;
     }
 
-    private void ToggleReset() { statsCount = -1; statsKey = (double.NaN, 0); sideKey = (double.NaN, 0, BeeShow.All, null, null); fbKey = (null, -1); }
+    private void ToggleReset() { statsCount = -1; statsKey = (double.NaN, 0); sideKey = (double.NaN, 0, BeeShow.All, null, null); fbKey = (null, null, -1); }
 
     /// <summary>Pinch on the chart (brain 0031): the same window as the brush, clamped to the run. As wide as the run it means the whole run; reaching the newest end follows the live edge.</summary>
     private void PinchZoom(BrushRange r)
@@ -663,9 +677,8 @@
             : new Win(from, to, false);
 
         groupSel = null;
-        tailMs = null;
     }
-    private void ResetZoom() { win = null; groupSel = null; tailMs = null; }
+    private void ResetZoom() { win = null; groupSel = null; }
 
     /// <summary>A row of the bee list was picked: that bee is the selected one (the same click again keeps it, there is always one, brain 0059).</summary>
     private void SelectRow(BeeRow row)
@@ -717,12 +730,17 @@
     private void InspectGroup(int[] sequences)
     {
         groupSel = sequences.Length == 0 ? null : sequences.ToHashSet();
-        tailMs = null;
+        if (groupSel is not null)
+        {
+            if (selected is { } cur && !groupSel.Contains(cur.Sequence)) selected = null;
+            if (selRunning is { } curRun && !groupSel.Contains(curRun)) { selRunning = null; lastSelectedRunning = null; }
+        }
     }
 
     private void PickKey(string key)
     {
         if (key.Length < 2 || !int.TryParse(key.AsSpan(1), out var seq)) return;
+        if (!Phone.IsPhone) groupSel = null;
         var bees = Snapshot.Store.Bees(Index);
         for (var i = 0; i < Snapshot.Scenarios[Index].Finished; i++)
         {

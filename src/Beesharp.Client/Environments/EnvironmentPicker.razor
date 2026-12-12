@@ -2,7 +2,7 @@
    one or opens the Configure popup. Calm UI (0016): one small button, the list only on demand. *@
 @implements IDisposable
 @inject IEnvironmentSource Envs
-@inject EnvironmentsPopupState Popup
+@inject NavigationManager Nav
 
 <div class="env-picker" @onkeydown="OnKey">
     <button type="button" class="env-btn @(Envs.ActiveName is null ? "none" : "")" aria-haspopup="menu" aria-expanded="@Aria.Bool(open)"
@@ -56,7 +56,7 @@
 
     private void Toggle() { open = !open; filter = string.Empty; }
     private void Pick(string? name) { Envs.SetActive(name); open = false; }
-    private void Configure() { open = false; Popup.Show(); }
+    private void Configure() { open = false; Nav.NavigateTo("environments"); }
     private void OnKey(KeyboardEventArgs e) { if (e.Key == "Escape") open = false; }
 
     public void Dispose() => Envs.Changed -= OnChanged;

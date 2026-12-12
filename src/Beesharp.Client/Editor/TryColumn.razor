@@ -20,7 +20,7 @@
     @if (Spec is { Fields.Count: > 0 } spec && Params is not null)
     {
         <details class="ed-params" open="@(Live is null)">
-            <summary>Parameters</summary>
+            <summary><AppIcon Name="parameters" Size="16" /> Parameters</summary>
             <div class="form param-grid"><ParameterEditor Spec="spec" Values="Params" Disabled="@Busy" IdPrefix="script-test" /></div>
         </details>
     }

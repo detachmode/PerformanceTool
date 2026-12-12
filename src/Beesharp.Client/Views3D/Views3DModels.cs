@@ -11,6 +11,8 @@ public enum Views3DKind
     ErrorCascade,
     SwarmMatrix,
     CallsMatrix,
+    Bottlenecks,
+    Regressions,
 }
 
 /// <summary>Response time metric controlling bar height in the 6. Calls Matrix view.</summary>
@@ -456,4 +458,4 @@ public sealed record JsScenePayload(
     IReadOnlyList<JsSceneCell> Cells,
     IReadOnlyList<JsSceneArc>? Arcs = null,
     IReadOnlyList<string>? StepHeaders = null,
-    bool IsRunning = false);
+    bool IsRunning = false, double ScaleMax = 0, int TotalColumns = 0);

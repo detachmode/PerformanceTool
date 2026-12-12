@@ -23,6 +23,7 @@
             window.beesharpPhone = {
                 is: () => q.matches,
                 listen: ref => q.addEventListener('change', e => { apply(); ref.invokeMethodAsync('OnChanged', e.matches); }),
+                vp: () => [window.innerWidth, window.innerHeight],
             };
             // The top bar's compact form (up to 1000 px, app.css): the mode menu is rendered once, under the desktop button or as the compact bar's menu.
             const c = matchMedia('(max-width: 1000px)');
@@ -44,13 +45,13 @@
     </script>
     <script type="importmap"></script>
     <link rel="stylesheet" href="app.css" />
-    <link rel="icon" href="beesharp-mark.png" type="image/png" />
+    <link rel="icon" href="beesharp.svg" type="image/svg+xml" />
 </head>
 
 <body>
     <div id="app">
         <div class="boot" id="boot-splash">
-            <img src="beesharp-logo.png" alt="Beesharp" class="boot-logo" />
+            <img src="beesharp.svg#wordmark" alt="Beesharp" class="boot-logo" />
             <div class="boot-sub" id="boot-status">Loading…</div>
             <div class="boot-err" id="boot-error" hidden role="alert">
                 <div class="boot-err-msg" id="boot-error-msg"></div>

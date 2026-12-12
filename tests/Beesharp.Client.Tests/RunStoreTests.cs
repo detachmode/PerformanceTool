@@ -17,6 +17,29 @@ public class RunStoreTests
     }
 
     [Fact]
+    public void Call_index_preserves_adaptive_groups_and_refreshes_on_replace_and_eviction()
+    {
+        var store = new RunStore(2, new RunStoreOptions { MaxDetailedBeesPerScenario = 6 });
+        for (int i = 0; i < 12; i++)
+        {
+            var call = new FakeCall(0, $"GET /products/slug{i}", 0, 100, 200, ErrorDictionary.None, false, 0);
+            store.Complete(Record(store, i, BeeOutcome.Ok, i % 2), new BeeDetail(i, i % 2, [call], () => []));
+        }
+        var index = store.CallIndex;
+        Assert.Same(index, store.CallIndex);
+        var endpoint = Assert.Single(index.Endpoints(0, false, false, "products").Endpoints);
+        Assert.Equal(6, endpoint.TotalCount);
+        Assert.Empty(index.Endpoints(null, false, true, "").Endpoints);
+        Assert.Equal(12, index.Endpoints(null, false, false, "").TotalCalls);
+        var detail = index.EndpointDetail(endpoint.Endpoint, 15, 0, null, null, null, null, null, null, 200);
+        Assert.Equal(6, detail!.Calls.Count);
+        store.ReplaceDetail(new BeeDetail(1, 1, [], () => []));
+        Assert.Equal(11, store.CallIndex.Endpoints(null, false, false, "").TotalCalls);
+        Add(store, 12, BeeOutcome.Ok);
+        Assert.Equal(10, store.CallIndex.Endpoints(null, false, false, "").TotalCalls);
+    }
+
+    [Fact]
     public void Evicts_successful_first_then_slow_then_failed_oldest_first()
     {
         var store = new RunStore(1, new RunStoreOptions { MaxDetailedBeesPerScenario = 4 });

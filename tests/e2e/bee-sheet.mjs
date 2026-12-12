@@ -12,7 +12,7 @@ try {
     viewport: { width: 390, height: 844 },
   });
   await page.goto(process.env.BASE_URL ?? 'https://localhost:7050');
-  await page.locator('.home-run-row').first().click();
+  await page.locator('.home-history tbody tr td:first-child button').first().click();
   await page.locator('.sc-card .sc-title').first().click();
   await page.getByRole('tab', { name: 'Chart' }).tap();
   const sheet = page.locator('.bee-sheet');

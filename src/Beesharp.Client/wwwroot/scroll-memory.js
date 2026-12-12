@@ -57,3 +57,8 @@ export function bind(key, selector) {
 
     return { dispose() { disposed = true; clearTimeout(timer); stop?.(); } };
 }
+
+// Align the expanded card once, leaving the window still during live updates and bee selection.
+export function revealScenario() {
+    requestAnimationFrame(() => document.querySelector('.expanded-scenario')?.scrollIntoView({ block: 'start' }));
+}

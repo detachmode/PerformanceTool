@@ -66,9 +66,10 @@ public sealed record CallsView(string? Call = null, CallsOrigin? Origin = null, 
 /// <summary>The address of the Calls page with its view: <c>calls?endpoint=…&amp;sort=time&amp;call=4668.2.0.153120&amp;origin=scenario:1:4668&amp;open=4668&amp;beeTab=calls</c>.</summary>
 public static class CallsAddress
 {
-    public static string Href(CallsFilter filter, CallsView view)
+    public static string Href(CallsFilter filter, CallsView view, string? runId = null)
     {
         var parts = new List<string>();
+        if (!string.IsNullOrEmpty(runId)) parts.Add("run=" + Uri.EscapeDataString(runId));
         var q = filter.ToQueryString();
         if (q.Length > 0) parts.Add(q);
         if (CallKey.IsValid(view.Call)) parts.Add("call=" + view.Call);

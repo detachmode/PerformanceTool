@@ -3,7 +3,7 @@
    the server's stored logs of the loaded run (running, finished or picked from the history), paged and counted by the server. Lines are virtualised, newest at the bottom,
    and the list follows the end while you are at the bottom. Every filter is in the address (?scenario=2&step=3&bee=199&level=error&q=503), so the figures elsewhere link here. *@
 @page "/logs"
-@layout MainLayout
+@layout RunLayout
 @implements IAsyncDisposable
 @using System.Text
 @inject IRunSource Sim

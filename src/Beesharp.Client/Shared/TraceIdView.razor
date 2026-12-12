@@ -24,9 +24,22 @@
         <code class="tnum" title="@Title">@TraceId</code>
     }
     <CopyButton GetText="() => TraceId!" Title="Copy trace ID" />
+    @if (!string.IsNullOrEmpty(RunId))
+    {
+        <a class="trace-open" href="@($"traces?run={Uri.EscapeDataString(RunId)}&bee={Sequence + 1}&branch={SpanId}")"
+           title="@(string.IsNullOrEmpty(SpanId) ? "View the whole bee trace" : "View downstream spans for this call")">
+            <svg width="16" height="16" viewBox="0 0 20 20" aria-hidden="true">
+                <rect x="1" y="2" width="18" height="4" rx="1.5" fill="#86baff" />
+                <rect x="4" y="8" width="11" height="4" rx="1.5" fill="#a898f2" />
+                <rect x="8" y="14" width="5" height="4" rx="1.5" fill="#5ed5ca" />
+            </svg>View trace
+        </a>
+    }
 }
 
 @code {
+    [Parameter] public string? RunId { get; set; }
+    [Parameter] public int Sequence { get; set; }
     [Parameter] public string? TraceId { get; set; }
     [Parameter] public string? SpanId { get; set; }
     [Parameter] public string? Title { get; set; }

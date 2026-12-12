@@ -156,35 +156,49 @@ public static class CallAnalytics
         }
         else
         {
-            var grouped = new Dictionary<string, List<CallFact>>(StringComparer.OrdinalIgnoreCase);
-
-            for (var i = 0; i < allCalls.Count; i++)
-            {
-                var c = allCalls[i];
-                if (entry is { } e && c.Entry != e) continue;
-                if (entries is not null && !entries.Contains(c.Entry)) continue;
-                if (step is { } st && c.Step != st) continue;
-                var key = CanonicalOf(map, c);
-                if (!grouped.TryGetValue(key, out var list))
-                    grouped[key] = list = [];
-                list.Add(c);
-            }
-
+            var grouped = GroupCalls(allCalls, map, entry, entries, step);
             foreach (var (endpoint, list) in grouped)
-            {
-                var summary = Summarize(endpoint, list, out _, out _);
-                if (slowOnly && summary.SlowCount == 0) continue;
-                if (failedOnly && summary.FailedCount == 0) continue;
-                if (minMs is > 0 && summary.MaxMs < minMs.Value) continue;
-                if (epFilter.Length > 0 && !summary.Endpoint.Contains(epFilter, StringComparison.OrdinalIgnoreCase)) continue;
-                if (needle.Length > 0
-                    && !summary.Endpoint.Contains(needle, StringComparison.OrdinalIgnoreCase)
-                    && (summary.Host is null || !summary.Host.Contains(needle, StringComparison.OrdinalIgnoreCase)))
-                    continue;
-                summaries.Add(summary);
-            }
+                summaries.Add(Summarize(endpoint, list, out _, out _));
+            return FilterSummaries(summaries, slowOnly, failedOnly, minMs, needle, epFilter);
+        }
+        return Totals(summaries);
+    }
+
+    private static Dictionary<string, List<CallFact>> GroupCalls(IReadOnlyList<CallFact> allCalls,
+        Dictionary<(string RawEndpoint, string? Host), string> map, int? entry = null,
+        IReadOnlySet<int>? entries = null, int? step = null)
+    {
+        var grouped = new Dictionary<string, List<CallFact>>(StringComparer.OrdinalIgnoreCase);
+
+        for (var i = 0; i < allCalls.Count; i++)
+        {
+            var c = allCalls[i];
+            if (entry is { } e && c.Entry != e) continue;
+            if (entries is not null && !entries.Contains(c.Entry)) continue;
+            if (step is { } st && c.Step != st) continue;
+            var key = CanonicalOf(map, c);
+            if (!grouped.TryGetValue(key, out var list))
+                grouped[key] = list = [];
+            list.Add(c);
         }
 
+        return grouped;
+    }
+
+    private static CallEndpointsResult FilterSummaries(List<CallEndpointSummaryDto> summaries,
+        bool slowOnly, bool failedOnly, double? minMs, string needle, string epFilter)
+    {
+        summaries.RemoveAll(s => (slowOnly && s.SlowCount == 0)
+            || (failedOnly && s.FailedCount == 0)
+            || (minMs is > 0 && s.MaxMs < minMs.Value)
+            || (epFilter.Length > 0 && !s.Endpoint.Contains(epFilter, StringComparison.OrdinalIgnoreCase))
+            || (needle.Length > 0 && !s.Endpoint.Contains(needle, StringComparison.OrdinalIgnoreCase)
+                && (s.Host is null || !s.Host.Contains(needle, StringComparison.OrdinalIgnoreCase))));
+        return Totals(summaries);
+    }
+
+    private static CallEndpointsResult Totals(List<CallEndpointSummaryDto> summaries)
+    {
         summaries.Sort(CompareSummaries);
 
         long total = 0, slow = 0, failed = 0;
@@ -498,6 +512,51 @@ public static class CallAnalytics
                 endpointCalls.Add(c);
         }
 
+        return Detail(target, endpointCalls, runElapsedSeconds, show, minMs, maxMs, fromSec, toSec, sort, offset, limit, maxPoints);
+    }
+
+    /// <summary>Reusable analysis of one immutable set of calls. Group before filtering so adaptive endpoint names stay stable.</summary>
+    public sealed class EndpointIndex
+    {
+        private readonly Dictionary<string, List<CallFact>> groups;
+        private readonly List<CallEndpointSummaryDto> summaries = [];
+
+        /// <summary>Groups the retained calls once using run-wide endpoint names.</summary>
+        public EndpointIndex(IReadOnlyList<CallFact> calls)
+        {
+            var map = EndpointGrouper.BuildMap(calls.Select(c => (c.NormalizedEndpoint, c.Host)));
+            groups = GroupCalls(calls, map);
+            foreach (var (endpoint, list) in groups)
+                summaries.Add(Summarize(endpoint, list, out _, out _));
+        }
+
+        /// <summary>Filters endpoint summaries, recalculating statistics only for a scenario subset.</summary>
+        public CallEndpointsResult Endpoints(int? entry, bool slowOnly, bool failedOnly, string search)
+        {
+            var rows = new List<CallEndpointSummaryDto>(summaries.Count);
+            if (entry is null) rows.AddRange(summaries);
+            else foreach (var (endpoint, list) in groups)
+            {
+                var matching = list.FindAll(c => c.Entry == entry);
+                if (matching.Count > 0) rows.Add(Summarize(endpoint, matching, out _, out _));
+            }
+            return FilterSummaries(rows, slowOnly, failedOnly, null, search.Trim(), "");
+        }
+
+        /// <summary>Builds chart data and a page of calls from the selected group.</summary>
+        public CallEndpointDetailDto? EndpointDetail(string endpoint, double elapsed, int? entry, string? show,
+            double? minMs, double? maxMs, double? fromSec, double? toSec, string? sort, int limit)
+        {
+            var target = endpoint.Trim();
+            if (!groups.TryGetValue(target, out var calls)) return null;
+            if (entry.HasValue) calls = calls.FindAll(c => c.Entry == entry);
+            return Detail(target, calls, elapsed, show, minMs, maxMs, fromSec, toSec, sort, 0, limit, 240);
+        }
+    }
+
+    private static CallEndpointDetailDto? Detail(string target, List<CallFact> endpointCalls, double runElapsedSeconds,
+        string? show, double? minMs, double? maxMs, double? fromSec, double? toSec, string? sort, int offset, int limit, int maxPoints)
+    {
         if (endpointCalls.Count == 0)
             return null;
 

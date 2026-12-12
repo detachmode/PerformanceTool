@@ -1,0 +1,450 @@
+@using System.Globalization
+@inject ApiRunSource ApiRun
+
+@if (Loading)
+{
+    <p class="muted">Loading stored runs…</p>
+}
+else if (Runs.Count < 2)
+{
+    <p class="muted">Compare needs at least two completed runs stored in Live mode.</p>
+}
+else
+{
+    var presetGroups = PresetGroups();
+    var scopedRuns = ScopedRuns();
+    var chosen = SelectedRuns(scopedRuns);
+    var maps = chosen.Select(r => EndpointMap(r.RunId)).ToList();
+    var endpoints = maps.SelectMany(m => m.Keys)
+        .Distinct(StringComparer.OrdinalIgnoreCase)
+        .OrderByDescending(ep => maps.Max(m => MetricValue(m.GetValueOrDefault(ep))))
+        .ThenBy(ep => ep, StringComparer.OrdinalIgnoreCase)
+        .ToList();
+    var maxVal = endpoints.Count == 0
+        ? 0.0
+        : endpoints.Max(ep => maps.Max(m => MetricValue(m.GetValueOrDefault(ep))));
+
+    <section class="cmp-bar" aria-label="Select preset and runs to compare">
+        <label class="cmp-preset-pick">
+            <span>Preset</span>
+            <select aria-label="Preset or plan to compare" value="@selectedPreset" @onchange="OnPresetChangedAsync">
+                @foreach (var grp in presetGroups)
+                {
+                    <option value="@grp.Name">@grp.Name (@grp.Count)</option>
+                }
+                @if (presetGroups.Count > 1)
+                {
+                    <option value="@AllPresetsKey">All presets (@Runs.Count)</option>
+                }
+            </select>
+        </label>
+
+        <div class="dd cmp-runs-dd">
+            <button type="button" class="cmp-runs-btn @(pickerOpen ? "open" : "")"
+                    @onclick="TogglePicker"
+                    aria-haspopup="menu" aria-expanded="@Aria.Bool(pickerOpen)">
+                <span>Select runs</span>
+                <span class="cmp-runs-count mono">@chosen.Count</span>
+                <span class="caret" aria-hidden="true">▾</span>
+            </button>
+            @if (pickerOpen)
+            {
+                var shownOptions = scopedRuns.Where(MatchesFilter).ToList();
+                <div class="dd-backdrop" @onclick="() => pickerOpen = false" role="presentation"></div>
+                <div class="dd-menu cmp-runs-menu" role="menu" aria-label="Choose runs to compare">
+                    <div class="cmp-runs-filter">
+                        <input type="search" placeholder="Filter runs (date, preset, id)…" @bind="pickerFilter" @bind:event="oninput" aria-label="Filter runs" />
+                    </div>
+                    <div class="cmp-runs-list">
+                        @foreach (var option in shownOptions)
+                        {
+                            var runId = option.RunId;
+                            var isChecked = selectedIds.Contains(runId);
+                            <label class="cmp-run-opt @(isChecked ? "on" : "")">
+                                <input type="checkbox" checked="@isChecked" @onchange="() => ToggleRunAsync(runId)" />
+                                <span class="cmp-run-opt-main">
+                                    <b>@option.StartedUtc.ToLocalTime().ToString("dd MMM yyyy · HH:mm:ss")</b>
+                                    <small class="muted mono">@PlanLabel(option) · @Format.Time(option.ElapsedSeconds) · @Format.Num(option.TotalBees) bees@(option.FailedBees > 0 ? $" · {option.FailedBees} failed" : "")</small>
+                                </span>
+                            </label>
+                        }
+                        @if (shownOptions.Count == 0)
+                        {
+                            <div class="dd-none">No run matches “@pickerFilter”.</div>
+                        }
+                    </div>
+                </div>
+            }
+        </div>
+
+        <div class="cmp-quick" role="group" aria-label="Quick run range">
+            @foreach (var targetCount in new[] { 3, 5, 7, 10 }.Where(n => scopedRuns.Count >= n)
+                .Concat(scopedRuns.Count is >= 2 and < 7 ? [scopedRuns.Count] : Array.Empty<int>())
+                .Distinct()
+                .OrderBy(n => n))
+            {
+                var n = targetCount;
+                <button type="button" class="@(IsLatestPreset(scopedRuns, n) ? "on" : "")" @onclick="() => SelectLatestAsync(n)">
+                    Last @n
+                </button>
+            }
+        </div>
+
+        <span class="spacer"></span>
+
+        <div class="cmp-heat-tools">
+            <span class="cmp-legend" aria-hidden="true">
+                <span>Faster</span>
+                <i class="cmp-legend-bar"></i>
+                <span>Slower</span>
+            </span>
+            <label class="cmp-metric-pick">
+                <span>Metric</span>
+                <select aria-label="Heatmap latency metric" @bind="metric">
+                    <option value="p95">p95</option>
+                    <option value="p50">p50</option>
+                    <option value="p99">p99</option>
+                    <option value="max">max</option>
+                </select>
+            </label>
+        </div>
+    </section>
+
+    <section class="cmp-heat" aria-label="Call latency heatmap">
+        <div class="cmp-heat-head">
+            <div class="cmp-heat-title">
+                <h2>Call latency heatmap</h2>
+                <span class="home-count mono">@endpoints.Count @(endpoints.Count == 1 ? "call" : "calls") · @chosen.Count @(chosen.Count == 1 ? "run" : "runs")</span>
+            </div>
+            @if (loadingHeatmap)
+            {
+                <span class="muted mono" style="font-size:.76rem">Updating…</span>
+            }
+        </div>
+
+        @if (chosen.Count == 0)
+        {
+            <p class="muted cmp-heat-empty">Select at least one run above to display the heatmap.</p>
+        }
+        else if (loadingHeatmap && endpoints.Count == 0)
+        {
+            <p class="muted cmp-heat-empty">Loading call metrics…</p>
+        }
+        else if (endpoints.Count == 0)
+        {
+            <p class="muted cmp-heat-empty">No recorded calls found in the selected runs.</p>
+        }
+        else
+        {
+            <div class="run-table-wrap cmp-heat-wrap">
+                <table class="cmp-heat-table">
+                    <thead>
+                        <tr>
+                            <th class="cmp-y-head">Call</th>
+                            @foreach (var run in chosen)
+                            {
+                                <th class="cmp-x-head" title="@run.RunId">
+                                    <strong>@run.StartedUtc.ToLocalTime().ToString("dd MMM · HH:mm:ss")</strong>
+                                    <small>@Format.Time(run.ElapsedSeconds) · @Format.Num(run.TotalBees) bees</small>
+                                </th>
+                            }
+                            @if (chosen.Count >= 2)
+                            {
+                                <th class="cmp-delta-head" title="Change from oldest selected run to newest selected run">Δ (@metric)</th>
+                            }
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var ep in endpoints)
+                        {
+                            var firstKnown = maps.Select(m => m.GetValueOrDefault(ep)).FirstOrDefault(x => x is not null);
+                            var firstEp = maps[0].GetValueOrDefault(ep);
+                            var lastEp = maps[^1].GetValueOrDefault(ep);
+                            var firstVal = MetricValue(firstEp);
+                            var lastVal = MetricValue(lastEp);
+                            var delta = chosen.Count >= 2 && firstEp is not null && lastEp is not null && firstVal > 0
+                                ? (lastVal - firstVal) / firstVal * 100.0
+                                : (double?)null;
+                            <tr>
+                                <th class="cmp-y-cell" title="@ep">
+                                    @if (!string.IsNullOrWhiteSpace(firstKnown?.Method))
+                                    {
+                                        <span class="cmp-method">@firstKnown!.Method</span>
+                                        <span class="cmp-ep-path">@StripMethod(ep, firstKnown.Method!)</span>
+                                    }
+                                    else
+                                    {
+                                        <span class="cmp-ep-path">@ep</span>
+                                    }
+                                </th>
+                                @for (var i = 0; i < chosen.Count; i++)
+                                {
+                                    var run = chosen[i];
+                                    var cell = maps[i].GetValueOrDefault(ep);
+                                    var val = MetricValue(cell);
+                                    <td class="cmp-cell @(cell is null ? "empty" : "")" style="@HeatStyle(cell, val, maxVal)" title="@CellTip(ep, cell)">
+                                        @if (cell is null)
+                                        {
+                                            <text>—</text>
+                                        }
+                                        else
+                                        {
+                                            <button type="button" class="cmp-open-call"
+                                                    aria-label="@($"Open {cell.Endpoint} for {run.StartedUtc.ToLocalTime():dd MMM yyyy HH:mm:ss}, {metric} {Format.Ms(val)}")"
+                                                    @onclick="() => OnOpen.InvokeAsync((run.RunId, cell.Endpoint))">@Format.Ms(val)</button>
+                                        }
+                                    </td>
+                                }
+                                @if (chosen.Count >= 2)
+                                {
+                                    <td class="cmp-delta @(delta is null ? "muted" : delta > 5 ? "bad" : delta < -5 ? "good" : "muted")">
+                                        @if (delta is { } d)
+                                        {
+                                            @($"{(d >= 0 ? "+" : "")}{d.ToString("0.#", CultureInfo.InvariantCulture)}%")
+                                        }
+                                        else
+                                        {
+                                            <text>—</text>
+                                        }
+                                    </td>
+                                }
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+    </section>
+
+    @if (chosen.Count > 0)
+    {
+        <section class="cmp-summary" aria-label="Run summary comparison">
+            <h2 class="cmp-subhead">Run summary</h2>
+            <div class="run-table-wrap">
+                <table class="run-table">
+                    <thead>
+                        <tr>
+                            <th>Metric</th>
+                            @foreach (var run in chosen)
+                            {
+                                <th title="@run.RunId">
+                                    @run.StartedUtc.ToLocalTime().ToString("dd MMM · HH:mm:ss")
+                                    <small>@Format.Time(run.ElapsedSeconds)</small>
+                                </th>
+                            }
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr><th>Status</th>@foreach (var r in chosen) { <td>@r.State</td> }</tr>
+                        <tr><th>Duration</th>@foreach (var r in chosen) { <td>@Format.Time(r.ElapsedSeconds)</td> }</tr>
+                        <tr><th>Bees</th>@foreach (var r in chosen) { <td>@Format.Num(r.TotalBees)</td> }</tr>
+                        <tr><th>Failed</th>@foreach (var r in chosen) { <td class="@(r.FailedBees > 0 ? "bad" : "")">@Format.Num(r.FailedBees)</td> }</tr>
+                        <tr><th>Failure rate</th>@foreach (var r in chosen) { <td>@FailureRate(r)</td> }</tr>
+                        <tr><th>Logs</th>@foreach (var r in chosen) { <td>@Format.Num(r.TotalLogs)</td> }</tr>
+                        <tr>
+                            <th>Inspect</th>
+                            @foreach (var r in chosen)
+                            {
+                                var id = r.RunId;
+                                <td><button disabled="@Locked" @onclick="() => OnOpen.InvokeAsync((id, null))">Open run →</button></td>
+                            }
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </section>
+    }
+
+    @if (Locked) { <p class="muted">Select a heatmap cell to inspect stored calls. Full run switching is available when the active run finishes.</p> }
+}
+
+@code {
+    private const int DefaultRunCount = 7;
+    private const string AllPresetsKey = "__all__";
+    private const string UnnamedPreset = "Custom plan";
+
+    [Parameter, EditorRequired] public IReadOnlyList<StoredRunSummary> Runs { get; set; } = [];
+    [Parameter] public bool Loading { get; set; }
+    [Parameter] public bool Locked { get; set; }
+    [Parameter] public EventCallback<(string RunId, string? Endpoint)> OnOpen { get; set; }
+
+    private readonly HashSet<string> selectedIds = new(StringComparer.Ordinal);
+    private string selectedPreset = AllPresetsKey;
+    private bool initializedSelection;
+    private bool pickerOpen;
+    private string pickerFilter = "";
+    private string metric = "p95";
+    private bool loadingHeatmap;
+    private readonly Dictionary<string, Dictionary<string, CallEndpointSummaryDto>> cache = new(StringComparer.Ordinal);
+
+    private static string PlanLabel(StoredRunSummary r) =>
+        string.IsNullOrWhiteSpace(r.PlanName) ? UnnamedPreset : r.PlanName.Trim();
+
+    private List<(string Name, int Count)> PresetGroups()
+    {
+        var counts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        var order = new List<string>();
+        foreach (var r in Runs)
+        {
+            var label = PlanLabel(r);
+            if (!counts.ContainsKey(label)) order.Add(label);
+            counts[label] = counts.GetValueOrDefault(label) + 1;
+        }
+        return order.Select(name => (name, counts[name])).ToList();
+    }
+
+    private List<StoredRunSummary> ScopedRuns() =>
+        selectedPreset == AllPresetsKey
+            ? Runs.ToList()
+            : Runs.Where(r => string.Equals(PlanLabel(r), selectedPreset, StringComparison.OrdinalIgnoreCase)).ToList();
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (Runs.Count < 2) return;
+        if (!initializedSelection)
+        {
+            initializedSelection = true;
+            selectedPreset = PlanLabel(Runs[0]);
+            foreach (var r in ScopedRuns().Take(DefaultRunCount))
+                selectedIds.Add(r.RunId);
+        }
+        else
+        {
+            var valid = Runs.Select(r => r.RunId).ToHashSet(StringComparer.Ordinal);
+            selectedIds.IntersectWith(valid);
+        }
+        await EnsureHeatmapLoadedAsync();
+    }
+
+    private async Task OnPresetChangedAsync(ChangeEventArgs e)
+    {
+        selectedPreset = e.Value?.ToString() ?? AllPresetsKey;
+        pickerOpen = false;
+        selectedIds.Clear();
+        foreach (var r in ScopedRuns().Take(DefaultRunCount))
+            selectedIds.Add(r.RunId);
+        await EnsureHeatmapLoadedAsync();
+    }
+
+    // Order selected runs chronologically (oldest -> newest left-to-right) so trends read naturally across time.
+    private List<StoredRunSummary> SelectedRuns(List<StoredRunSummary>? scope = null) =>
+        (scope ?? ScopedRuns()).Where(r => selectedIds.Contains(r.RunId))
+            .OrderBy(r => r.StartedUtc)
+            .ToList();
+
+    private void TogglePicker()
+    {
+        pickerOpen = !pickerOpen;
+        if (pickerOpen) pickerFilter = "";
+    }
+
+    private bool MatchesFilter(StoredRunSummary r) =>
+        string.IsNullOrWhiteSpace(pickerFilter)
+        || r.RunId.Contains(pickerFilter.Trim(), StringComparison.OrdinalIgnoreCase)
+        || PlanLabel(r).Contains(pickerFilter.Trim(), StringComparison.OrdinalIgnoreCase)
+        || r.StartedUtc.ToLocalTime().ToString("dd MMM yyyy HH:mm:ss").Contains(pickerFilter.Trim(), StringComparison.OrdinalIgnoreCase);
+
+    private bool IsLatestPreset(List<StoredRunSummary> scope, int n)
+    {
+        if (selectedIds.Count != n) return false;
+        for (var i = 0; i < n && i < scope.Count; i++)
+        {
+            if (!selectedIds.Contains(scope[i].RunId)) return false;
+        }
+        return true;
+    }
+
+    private async Task SelectLatestAsync(int n)
+    {
+        selectedIds.Clear();
+        foreach (var r in ScopedRuns().Take(n)) selectedIds.Add(r.RunId);
+        pickerOpen = false;
+        await EnsureHeatmapLoadedAsync();
+    }
+
+    private async Task ToggleRunAsync(string runId)
+    {
+        if (!selectedIds.Add(runId)) selectedIds.Remove(runId);
+        await EnsureHeatmapLoadedAsync();
+    }
+
+    private async Task EnsureHeatmapLoadedAsync()
+    {
+        var missing = SelectedRuns().Select(r => r.RunId).Where(id => !cache.ContainsKey(id)).Distinct(StringComparer.Ordinal).ToArray();
+        if (missing.Length == 0) return;
+
+        loadingHeatmap = true;
+        try
+        {
+            var tasks = missing.Select(async id =>
+            {
+                try
+                {
+                    var res = await ApiRun.GetCallEndpointsForRunAsync(id);
+                    return (id, res?.Endpoints ?? []);
+                }
+                catch
+                {
+                    return (id, (IReadOnlyList<CallEndpointSummaryDto>)[]);
+                }
+            }).ToArray();
+
+            var results = await Task.WhenAll(tasks);
+            foreach (var (id, list) in results)
+            {
+                var map = new Dictionary<string, CallEndpointSummaryDto>(StringComparer.OrdinalIgnoreCase);
+                foreach (var ep in list) map[ep.Endpoint] = ep;
+                cache[id] = map;
+            }
+        }
+        finally
+        {
+            loadingHeatmap = false;
+        }
+    }
+
+    private Dictionary<string, CallEndpointSummaryDto> EndpointMap(string runId) =>
+        cache.TryGetValue(runId, out var map) ? map : [];
+
+    private double MetricValue(CallEndpointSummaryDto? ep) => ep is null ? 0 : metric switch
+    {
+        "p50" => ep.TypicalMs,
+        "p99" => ep.P99Ms > 0 ? ep.P99Ms : ep.MaxMs,
+        "max" => ep.MaxMs,
+        _ => ep.P95Ms
+    };
+
+    private static string HeatStyle(CallEndpointSummaryDto? ep, double val, double maxVal)
+    {
+        if (ep is null || maxVal <= 0) return "";
+        var t = Math.Clamp(val / maxVal, 0, 1);
+        int r, g, b;
+        if (t <= 0.5)
+        {
+            var u = t * 2;
+            r = (int)Math.Round(16 + (245 - 16) * u);
+            g = (int)Math.Round(185 + (158 - 185) * u);
+            b = (int)Math.Round(129 + (11 - 129) * u);
+        }
+        else
+        {
+            var u = (t - 0.5) * 2;
+            r = (int)Math.Round(245 + (239 - 245) * u);
+            g = (int)Math.Round(158 + (68 - 158) * u);
+            b = (int)Math.Round(11 + (68 - 11) * u);
+        }
+        var alpha = (0.16 + 0.34 * t).ToString("0.00", CultureInfo.InvariantCulture);
+        var borderAlpha = (0.28 + 0.35 * t).ToString("0.00", CultureInfo.InvariantCulture);
+        return $"background:rgba({r},{g},{b},{alpha});box-shadow:inset 0 0 0 1px rgba({r},{g},{b},{borderAlpha});";
+    }
+
+    private static string CellTip(string endpoint, CallEndpointSummaryDto? ep) => ep is null
+        ? $"{endpoint}: not called in this run"
+        : $"{endpoint} · {Format.Num(ep.TotalCount)} calls ({ep.FailedCount} failed) · p50 {Format.Ms(ep.TypicalMs)} · p95 {Format.Ms(ep.P95Ms)} · p99 {Format.Ms(ep.P99Ms > 0 ? ep.P99Ms : ep.MaxMs)} · max {Format.Ms(ep.MaxMs)}";
+
+    private static string StripMethod(string endpoint, string method) =>
+        endpoint.StartsWith(method + " ", StringComparison.OrdinalIgnoreCase) ? endpoint[(method.Length + 1)..] : endpoint;
+
+    private static string FailureRate(StoredRunSummary run) =>
+        run.TotalBees == 0 ? "—" : ((double)run.FailedBees / run.TotalBees).ToString("P2");
+}

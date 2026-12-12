@@ -364,6 +364,88 @@ public sealed class RunManager(
     }
 
     /// <summary>
+    /// Reads a persisted historical run from <see cref="IRunStorage"/> as a self-contained <see cref="LiveRunStatusDto"/>
+    /// without mutating this manager's active run state, so clients can inspect older runs while a live run is in progress.
+    /// </summary>
+    /// <param name="targetRunId">The identifier of the stored run to inspect.</param>
+    /// <param name="ct">A token to cancel reading from storage.</param>
+    /// <returns>A read-only snapshot of the stored run, or <see langword="null"/> if not found.</returns>
+    public async Task<LiveRunStatusDto?> GetStoredRunSnapshotAsync(string targetRunId, CancellationToken ct = default)
+    {
+        var data = await storage.GetRunAsync(targetRunId, ct);
+        if (data is null) return null;
+        var hasRuntime = await storage.GetRuntimeDataAsync(targetRunId, ct) is not null;
+
+        var count = data.Plan.Scenarios.Count;
+        var sStarts = new int[count];
+        var sFinished = new int[count];
+        var sInFlight = new int[count];
+        var sFailed = new int[count];
+        var sSlowBees = new int[count];
+        var sSlowCalls = new int[count];
+        var sDropped = new int[count];
+        var steps = BuildRunSteps(data.Plan, data.Steps);
+        var sFailedPerStep = steps.Select(s => new int[s.Count]).ToArray();
+        var beeDtos = new List<LiveBeeDto>(data.Bees.Count);
+        var maxSeq = -1;
+
+        foreach (var a in data.Bees)
+        {
+            beeDtos.Add(new LiveBeeDto(a.Sequence, a.Entry, a.StartedAt, a.DurationMs, a.StatusCode, a.Bytes, a.Error, a.SlowCalls, a.FailedStep, a.FailedRep));
+            if (a.Sequence > maxSeq) maxSeq = a.Sequence;
+            if (a.Entry >= 0 && a.Entry < count)
+            {
+                sStarts[a.Entry]++;
+                sFinished[a.Entry]++;
+                if (a.Error is not null)
+                {
+                    sFailed[a.Entry]++;
+                    if (a.FailedStep >= 0 && a.FailedStep < sFailedPerStep[a.Entry].Length)
+                        sFailedPerStep[a.Entry][a.FailedStep]++;
+                }
+                if (a.SlowCalls > 0)
+                {
+                    sSlowBees[a.Entry]++;
+                    sSlowCalls[a.Entry] += a.SlowCalls;
+                }
+            }
+        }
+
+        var views = new LiveScenarioViewDto[count];
+        for (var i = 0; i < count; i++)
+        {
+            var failedSteps = i < sFailedPerStep.Length && sFailedPerStep[i].Length > 0 ? sFailedPerStep[i] : null;
+            views[i] = new LiveScenarioViewDto(
+                sStarts[i], sFinished[i], sInFlight[i], sFailed[i], sSlowBees[i], sSlowCalls[i], sDropped[i], failedSteps, null);
+        }
+
+        return new LiveRunStatusDto(
+            data.RunId,
+            data.State == "Running" ? "Finished" : data.State,
+            data.ElapsedSeconds,
+            data.StartedUtc,
+            data.Plan.Clone(),
+            views,
+            beeDtos,
+            maxSeq,
+            data.TotalLogs,
+            storage.ProviderName,
+            data.Error,
+            data.Preflight?.State,
+            data.Preflight?.Name,
+            data.Preflight?.Logs is { Count: > 0 } pfLogs ? pfLogs.ToArray() : null,
+            data.Preflight?.Error,
+            null,
+            data.Shutdown?.State,
+            data.Shutdown?.Name,
+            data.Shutdown?.Logs is { Count: > 0 } sdLogs ? sdLogs.ToArray() : null,
+            data.Shutdown?.Error,
+            hasRuntime ? 1 : 0,
+            steps.Any(s => s.Count > 0) ? steps : null,
+            beeDtos.Count);
+    }
+
+    /// <summary>
     /// Returns current run status plus only compact bees with <c>Sequence &gt; afterSeq</c> (up to <paramref name="maxBees"/>).
     /// Bees finish out of sequence order, so a client that must not miss any passes <paramref name="afterIndex"/> instead: the number of bees it has already
     /// received (<see cref="LiveRunStatusDto.NextBeeIndex"/> of the last answer) and the run it got them from (<paramref name="forRunId"/>; another run means start from the first bee); then the bees in finishing order from that position on are returned.

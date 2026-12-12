@@ -1,0 +1,33 @@
+@{
+    var (titleMain, titleSub) = SplitLabel(Label);
+    var handlePrefix = !string.IsNullOrWhiteSpace(ScenarioType) && !string.Equals(ScenarioType, Label, StringComparison.OrdinalIgnoreCase)
+        ? ScenarioType
+        : !string.IsNullOrWhiteSpace(Subtitle) && !string.Equals(Subtitle, Label, StringComparison.OrdinalIgnoreCase)
+            ? Subtitle
+            : "";
+    var handleText = string.IsNullOrEmpty(handlePrefix) ? Detail : $"{handlePrefix} · {Detail}";
+}
+<div class="pe-title-wrap">
+    <div class="sc-title">
+        <span class="pe-name" title="@titleMain">@titleMain</span>
+        @if (!string.IsNullOrEmpty(titleSub)) { <span class="sc-sub" title="@titleSub">@titleSub</span> }
+        @if (Edited) { <i class="edit-dot" title="Changed since the preset was loaded"></i> }
+    </div>
+    <span class="pe-type" title="@handleText">@handleText</span>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public string Label { get; set; } = "";
+    [Parameter, EditorRequired] public string Detail { get; set; } = "";
+    [Parameter] public string? ScenarioType { get; set; }
+    [Parameter] public string? Subtitle { get; set; }
+    [Parameter] public bool Edited { get; set; }
+
+    private static (string Main, string Sub) SplitLabel(string label)
+    {
+        var open = label.LastIndexOf(" (", StringComparison.Ordinal);
+        if (open > 0 && label.EndsWith(')'))
+            return (label[..open], label[(open + 1)..]);
+        return (label, "");
+    }
+}

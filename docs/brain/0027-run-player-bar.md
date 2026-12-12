@@ -1,6 +1,6 @@
 # 0027. Run controls as a "player bar" at the bottom, cockpit-inspired
 
-- Status: Accepted (user decision); details via draft
+- Status: Superseded by 0083 for control placement. Pause and stop semantics remain in effect.
 - Date: 2026-11-20
 
 ## What

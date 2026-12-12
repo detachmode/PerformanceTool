@@ -27,15 +27,15 @@
                 }
                 else if (step.State == StepState.Done)
                 {
-                    <HexBadge Kind="@(step.SlowCalls > 0 ? "warn" : "ok")" Size="24" StrokeWidth="7" />
+                    <AppIcon Name="@(step.SlowCalls > 0 ? "clock" : "check")" Size="20" />
                 }
                 else if (step.State == StepState.Failed)
                 {
-                    <HexBadge Kind="bad" Size="24" StrokeWidth="7" />
+                    <AppIcon Name="fail" Size="20" />
                 }
                 else
                 {
-                    <HexBadge Kind="num" Size="24" StrokeWidth="6.5">@(step.Index + 1)</HexBadge>
+                    <span class="sls-no">@(step.Index + 1)</span>
                 }
             </span>
             <div class="stp-body">
@@ -132,7 +132,7 @@
     @if (shown < Steps.Count)
     {
         <li class="stp pending stp-fold">
-            <span class="stp-dot" aria-hidden="true"><HexBadge Kind="num" Size="24" StrokeWidth="6.5">⋯</HexBadge></span>
+            <span class="stp-dot" aria-hidden="true"><span class="sls-no">⋯</span></span>
             <div class="stp-body">
                 <button type="button" class="stp-head" @onclick="() => showPending = true" title="@string.Join(" → ", Steps.Skip(shown).Select(x => x.Name))">
                     <span class="stp-name">Steps @(shown + 1)–@Steps.Count</span>

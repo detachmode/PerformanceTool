@@ -37,7 +37,7 @@
                 {
                     <span class="pf-tag">C#</span>
                 }
-                <span class="mono">@fileName</span>
+                <AppIcon Name="code" Size="16" /><span class="mono">@fileName</span>
                 <span class="caret">▾</span>
             </button>
             @if (filesOpen)
@@ -506,8 +506,10 @@
         catch (Exception ex)
         {
             // Fake mode has no server (GitHub Pages): the example script stays, and "Switch to Live" says where scripts come from.
-            if (DataMode.IsFakeMode) return;
-            statusMessage = $"Load error: {ex.Message}";
+            if (DataMode.IsFakeMode || !ApiRun.IsServerReachable) return;
+            statusMessage = ex is System.Text.Json.JsonException
+                ? "Could not load scripts from server."
+                : $"Load error: {ex.Message}";
             statusIsError = true;
         }
     }

@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using Beesharp.Services.Scenarios;
@@ -46,6 +47,8 @@ public sealed class LoadPlan
     /// When true, <see cref="RecordingHttpHandler"/> measures time-to-first-byte (<c>TtfbMs</c>) separately from response body read (<c>ResponseReadMs</c>).
     /// </summary>
     public bool MeasureHttpTimingSplit { get; set; }
+    /// <summary>Optional preset or plan name recorded when the run started.</summary>
+    public string? PresetName { get; set; }
 
     /// <summary>Creates a deep copy of this load plan and all its scenario entries.</summary>
     /// <returns>A cloned <see cref="LoadPlan"/> instance.</returns>
@@ -60,6 +63,64 @@ public sealed class LoadPlan
         ShutdownScriptId = ShutdownScriptId,
         CaptureHeaders = CaptureHeaders is null ? null : [.. CaptureHeaders],
         MeasureHttpTimingSplit = MeasureHttpTimingSplit,
+        PresetName = PresetName,
+    };
+
+    /// <summary>Returns a concise display name for <paramref name="plan"/>: its <see cref="PresetName"/> when set, otherwise a summary of its scenario labels.</summary>
+    public static string? SummarizeName(LoadPlan? plan)
+    {
+        if (plan is null) return null;
+        if (!string.IsNullOrWhiteSpace(plan.PresetName)) return plan.PresetName.Trim();
+        var names = plan.Scenarios
+            .Select(s => !string.IsNullOrWhiteSpace(s.Label) ? s.Label.Trim() : s.ScenarioId?.Trim())
+            .Where(n => !string.IsNullOrWhiteSpace(n))
+            .Cast<string>()
+            .ToList();
+        return FormatScenarioSummary(names);
+    }
+
+    /// <summary>Extracts a concise plan name from a serialized <see cref="LoadPlan"/> JSON payload without full deserialization.</summary>
+    public static string? SummarizeNameFromJson(string? planJson)
+    {
+        if (string.IsNullOrWhiteSpace(planJson)) return null;
+        try
+        {
+            using var doc = JsonDocument.Parse(planJson);
+            var root = doc.RootElement;
+            if (root.ValueKind != JsonValueKind.Object) return null;
+            if ((root.TryGetProperty("presetName", out var pn) || root.TryGetProperty("PresetName", out pn))
+                && pn.ValueKind == JsonValueKind.String)
+            {
+                var explicitName = pn.GetString();
+                if (!string.IsNullOrWhiteSpace(explicitName)) return explicitName.Trim();
+            }
+            if ((root.TryGetProperty("scenarios", out var sc) || root.TryGetProperty("Scenarios", out sc))
+                && sc.ValueKind == JsonValueKind.Array)
+            {
+                var names = new List<string>();
+                foreach (var item in sc.EnumerateArray())
+                {
+                    if (item.ValueKind != JsonValueKind.Object) continue;
+                    string? label = null;
+                    if ((item.TryGetProperty("label", out var l) || item.TryGetProperty("Label", out l)) && l.ValueKind == JsonValueKind.String)
+                        label = l.GetString();
+                    if (string.IsNullOrWhiteSpace(label) && (item.TryGetProperty("scenarioId", out var sid) || item.TryGetProperty("ScenarioId", out sid)) && sid.ValueKind == JsonValueKind.String)
+                        label = sid.GetString();
+                    if (!string.IsNullOrWhiteSpace(label)) names.Add(label.Trim());
+                }
+                return FormatScenarioSummary(names);
+            }
+        }
+        catch { }
+        return null;
+    }
+
+    private static string? FormatScenarioSummary(List<string> names) => names.Count switch
+    {
+        0 => null,
+        1 => names[0],
+        2 => $"{names[0]}, {names[1]}",
+        _ => $"{names[0]}, {names[1]} +{names.Count - 2}"
     };
 
     /// <summary>

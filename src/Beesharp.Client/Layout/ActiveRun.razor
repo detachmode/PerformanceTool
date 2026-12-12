@@ -1,0 +1,48 @@
+@implements IDisposable
+@inject IRunSource Sim
+@inject ApiRunSource Api
+@inject DataModeState Mode
+@inject NavigationManager Nav
+
+@if (Sim.IsRunning || (!Mode.IsFakeMode && Api.IsLiveRunActive))
+{
+    var viewingHistory = !Mode.IsFakeMode && Api.IsViewingHistory;
+    var run = Sim.Current;
+    var paused = viewingHistory ? Api.LivePaused : run.Paused;
+    var shutdown = viewingHistory ? Api.LiveShutdownRunning : run.Shutdown?.IsRunning == true;
+    var elapsed = viewingHistory ? Api.LiveElapsed : run.Elapsed;
+    var state = paused ? "Paused" : shutdown ? "Shutdown" : "Running";
+    var runTitle = viewingHistory ? (Api.LiveTitle ?? "Live run") : run.DisplayTitle;
+    var runId = viewingHistory ? Api.LiveRunId : Api.CurrentRunId;
+    var title = Mode.IsFakeMode ? runTitle : $"{runTitle} · {runId}";
+    <button type="button" class="active-run @(paused ? "paused" : "")" @onclick="GoToLive"
+            title="@(viewingHistory ? $"Back to live run ({title})" : title)"
+            aria-label="@($"{state} · {title} · {Format.Time(elapsed)}")">
+        <i aria-hidden="true"></i>@state <span>@Format.Time(elapsed)</span>
+    </button>
+}
+
+@code {
+    protected override void OnInitialized()
+    {
+        Sim.Changed += Refresh;
+        Api.Changed += Refresh;
+        Mode.Changed += Refresh;
+    }
+
+    private void GoToLive()
+    {
+        if (!Mode.IsFakeMode && Api.IsViewingHistory)
+            Api.ReturnToLive();
+        Nav.NavigateTo("overview");
+    }
+
+    private void Refresh() => _ = InvokeAsync(StateHasChanged);
+
+    public void Dispose()
+    {
+        Sim.Changed -= Refresh;
+        Api.Changed -= Refresh;
+        Mode.Changed -= Refresh;
+    }
+}

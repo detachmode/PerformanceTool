@@ -1,7 +1,13 @@
+using Beesharp.Services.TraceStore;
 using Beesharp;
 using Beesharp.Tracing.Host.Scenarios;
 
 var builder = BeesharpApp.CreateBuilder(args);
+
+// The tracing AppHost exposes its local Jaeger query port for interactive inspection.
+if (builder.Configuration["Tracing:TraceUrlTemplate"] is { } template &&
+    Uri.TryCreate(template, UriKind.Absolute, out var traceUrl) && traceUrl.Port == 16687)
+    builder.Services.AddSingleton(_ => new JaegerTraceStore(new(TraceStoreKinds.Jaeger, "http://localhost:16687")));
 
 var shopApiUrl = builder.Configuration["ShopApiUrl"] ?? "http://localhost:5292";
 

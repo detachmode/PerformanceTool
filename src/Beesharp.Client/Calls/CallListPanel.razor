@@ -25,7 +25,7 @@
                             var cls = call.Error is not null ? "bad" : call.IsSlow ? "warn" : BeeOrder.Good(SlowCallRule.Step(ratio));
                             var active = Selected?.Id == call.Id;
                             var displayTarget = !string.IsNullOrWhiteSpace(call.Url) ? call.Url : call.RawName;
-                            var scLabel = call.Entry >= 0 && call.Entry < Snapshot.Labels.Count ? Snapshot.Labels[call.Entry] : "";
+                            var scLabel = call.Entry >= 0 && call.Entry < Labels.Count ? Labels[call.Entry] : "";
                         }
                         <button type="button" class="cl-row @(active ? "on" : "")" data-ui-target="@($"call:{CallKey.Of(call)}")" role="listitem" aria-pressed="@Aria.Bool(active)" @onclick="() => OnSelect.InvokeAsync(call)">
                             <span class="cl-status @(call.Error is not null ? "bad" : "")">@StatusText(call)</span>
@@ -37,7 +37,16 @@
                                 <span class="cl-scn muted" title="@scLabel">@scLabel</span>
                             }
                             <span class="cl-at muted tnum">@Format.Time(call.AtSeconds)</span>
-                            <span class="cl-bee achip @(call.Error is not null ? "bad" : "")" role="link" title="Open @call.BeeName in the side panel" @onclick="() => OnOpenBee.InvokeAsync(call.Sequence)">@call.BeeName</span>
+                            @if (Snapshot is not null)
+                            {
+                                <span class="cl-bee achip @(call.Error is not null ? "bad" : "")" role="link" tabindex="0" title="Open @call.BeeName in the side panel"
+                                      @onclick="() => OnOpenBee.InvokeAsync(call.Sequence)" @onclick:stopPropagation="true"
+                                      @onkeydown='e => { if (e.Key is "Enter" or " ") _ = OnOpenBee.InvokeAsync(call.Sequence); }' @onkeydown:stopPropagation="true">@call.BeeName</span>
+                            }
+                            else
+                            {
+                                <span class="achip">@call.BeeName</span>
+                            }
                         </button>
                     </ItemContent>
                     <Empty><p class="muted cl-empty">No calls match these filters.</p></Empty>
@@ -61,17 +70,20 @@
             {
                 var selRatio = sel.Error is null ? SlowCallRule.Ratio(sel.DurationMs, sel.TypicalMs, sel.SlowThresholdMs) : 1;
                 var selCls = sel.Error is not null ? "bad" : sel.IsSlow ? "warn" : BeeOrder.Good(SlowCallRule.Step(selRatio));
-                var stepsDecl = Snapshot.StepsOf(sel.Entry);
-                var scenarioLabel = sel.Entry >= 0 && sel.Entry < Snapshot.Labels.Count ? Snapshot.Labels[sel.Entry] : $"Scenario {sel.Entry + 1}";
+                var stepsDecl = Snapshot?.StepsOf(sel.Entry) ?? ScenarioSteps.None;
+                var scenarioLabel = sel.Entry >= 0 && sel.Entry < Labels.Count ? Labels[sel.Entry] : $"Scenario {sel.Entry + 1}";
                 var rawTarget = !string.IsNullOrWhiteSpace(sel.Url) ? sel.Url : sel.RawName;
                 var hasStep = stepsDecl.Any && sel.Step >= 0 && sel.Step < stepsDecl.Count;
 
                 <div class="cl-detail-head">
                     <div class="cl-detail-title">Selected call</div>
-                    <div class="cl-detail-actions">
-                        <button type="button" class="btn ghost small" @onclick="() => OpenLogs(sel)">Logs</button>
-                        <button type="button" class="btn secondary small" @onclick="() => OnOpenBee.InvokeAsync(sel.Sequence)">Open @sel.BeeName</button>
-                    </div>
+                    @if (Snapshot is not null)
+                    {
+                        <div class="cl-detail-actions">
+                            <button type="button" class="btn ghost small" @onclick="() => OpenLogs(sel)">Logs</button>
+                            <button type="button" class="btn secondary small" @onclick="() => OnOpenBee.InvokeAsync(sel.Sequence)">Open @sel.BeeName</button>
+                        </div>
+                    }
                 </div>
                 <div class="cl-detail-main">
                     <span class="cl-status @(sel.Error is not null ? "bad" : "")" title="Status">@StatusText(sel)</span>
@@ -92,7 +104,7 @@
                     <div class="cl-detail-block">
                         <span class="cl-detail-lbl">Trace</span>
                         <div class="trace-id" aria-label="Distributed trace of this call">
-                            <TraceIdView TraceId="@sel.TraceId" SpanId="@sel.SpanId" Title="@traceTip" />
+                            <TraceIdView RunId="@TraceRunId" Sequence="sel.Sequence" TraceId="@sel.TraceId" SpanId="@sel.SpanId" Title="@traceTip" />
                         </div>
                     </div>
                 }
@@ -100,16 +112,23 @@
                     <div>
                         <dt>Bee</dt>
                         <dd>
-                            <BeeChip Sequence="sel.Sequence" State="@(sel.Error is not null ? BeeState.Failed : sel.IsSlow ? BeeState.Slow : BeeState.Ok)"
-                                     Tint="@(sel.Error is null && !sel.IsSlow ? SlowCallRule.Step(selRatio) : 0)"
-                                     OnClick="() => OnOpenBee.InvokeAsync(sel.Sequence)" Title="Open this bee in the side panel" />
+                            @if (Snapshot is not null)
+                            {
+                                <BeeChip Sequence="sel.Sequence" State="@(sel.Error is not null ? BeeState.Failed : sel.IsSlow ? BeeState.Slow : BeeState.Ok)"
+                                         Tint="@(sel.Error is null && !sel.IsSlow ? SlowCallRule.Step(selRatio) : 0)"
+                                         OnClick="() => OnOpenBee.InvokeAsync(sel.Sequence)" Title="Open this bee in the side panel" />
+                            }
+                            else
+                            {
+                                <span>@sel.BeeName</span>
+                            }
                         </dd>
                     </div>
                     <div><dt>Time</dt><dd class="tnum">@Format.Time(sel.AtSeconds)</dd></div>
                     <div class="wide">
                         <dt>Scenario</dt>
                         <dd>
-                            @if (sel.Entry >= 0)
+                            @if (Snapshot is not null && sel.Entry >= 0)
                             {
                                 <a class="cl-fact-link" href="@ScenarioLink.Href(sel.Entry)" title="Open scenario view">@scenarioLabel</a>
                             }
@@ -153,8 +172,10 @@
 </section>
 
 @code {
-    [Parameter, EditorRequired] public RunSnapshot Snapshot { get; set; } = default!;
+    [Parameter, EditorRequired] public RunSnapshot? Snapshot { get; set; }
+    [Parameter, EditorRequired] public IReadOnlyList<string> Labels { get; set; } = [];
     [Parameter, EditorRequired] public IReadOnlyList<CallSampleDto> Calls { get; set; } = [];
+    [Parameter] public string? TraceRunId { get; set; }
     [Parameter] public long MatchingCalls { get; set; }
     [Parameter] public CallSampleDto? Selected { get; set; }
     [Parameter] public bool HasCustomThreshold { get; set; }

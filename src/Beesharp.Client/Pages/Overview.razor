@@ -1,9 +1,6 @@
-@* Unified Overview & Editor (brain 0020, 0024, 0046):
-   - View mode (default): shows live/finished run cards, run summary, Run History picker (DuckDB), and opens the scenario page (/scenario/n) on click.
-   - Edit mode (toggled via "Edit"): shows plan settings, presets, scripts, and switches each scenario box into the inline editor card + "Add scenario" tile.
-   - Starting a run automatically exits Edit mode so live results are immediately visible. *@
+@* Only the current plan has launch controls. Finished and stored runs share a read-only results view. *@
 @page "/overview"
-@layout MainLayout
+@layout RunLayout
 @implements IDisposable
 @inject IRunSource Sim
 @inject DataModeState DataMode
@@ -36,7 +33,7 @@
         && scenario.Spec.Fields.Where(f => f.Advanced).Any(f => cfgErr.Fields.Keys.Any(k => k.StartsWith(f.JsonName, StringComparison.Ordinal)));
     var totalPlanRate = plan.Scenarios.Sum(x => x.EffectiveRatePerMinute());
     var estTotalBees = (long)Math.Round(totalPlanRate * (plan.DurationSeconds / 60.0));
-    var viewingHistory = s.IsHistorical;
+    var showingResults = s.IsHistorical || s.ViewMode == RunViewMode.FinishedRun;
     var planTitle = s.DisplayTitle;
     var hasSideSelection = isIdlePlan && (isPlanSelected || cfg is not null);
     var sideOpen = hasSideSelection && !Phone.IsPhone;
@@ -45,121 +42,33 @@
 @* Coming back from a scenario page, the Logs, ...: the overview scrolls to where it was (brain 0059, 0069). *@
 <ScrollMemory Key="@(isIdlePlan ? "overview-edit" : "overview")" />
 
-<div class="page @(isIdlePlan ? "editor" : "") @(sideOpen ? "ed-side-open" : "")">
+<div class="page run-overview @(isIdlePlan ? "editor" : "") @(sideOpen ? "ed-side-open" : "")">
     <section class="preset-bar" aria-label="Scenarios header">
         <div class="preset-title">
-            <h1>@planTitle</h1>
+            @if (isIdlePlan)
+            {
+                <span class="history-tag">PLAN EDITOR</span>
+            }
+            <h1 class="heading-with-ico"><AppIcon Name="@(isIdlePlan ? "gauge" : "chart")" Size="22" /><span>@planTitle</span></h1>
             @if (isIdlePlan)
             {
                 <span class="pe-plan-summary mono">@plan.Scenarios.Count @(plan.Scenarios.Count == 1 ? "scenario" : "scenarios") · @Format.Rate(totalPlanRate) bees/min · ~@(estTotalBees >= 1000 ? (estTotalBees / 1000.0).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture) + "k" : estTotalBees.ToString(System.Globalization.CultureInfo.InvariantCulture)) bees</span>
             }
             else
             {
-                <span class="muted">@state · @Format.Num(s.Scenarios.Sum(x => x.Finished)) finished</span>
+                <span class="muted">@(showingResults ? "Results" : state) · @Format.Plural(s.Scenarios.Sum(x => x.Finished), "bee", "bees")</span>
             }
         </div>
-        <div class="preset-actions">
-            <div class="dd preset-dd" @onkeydown="OnPresetKey">
-                <button type="button" class="preset-pick-btn @(presetMenuOpen ? "on" : "")"
-                        aria-haspopup="menu" aria-expanded="@Aria.Bool(presetMenuOpen)"
-                        disabled="@locked"
-                        title="@(locked ? "Stop the running test to load a preset" : "Load a preset into the current plan")"
-                        @onclick="TogglePresetMenu">
-                    <span class="preset-pick-name">Load preset</span>
-                    <span class="caret" aria-hidden="true">▾</span>
-                </button>
-                @if (presetMenuOpen)
-                {
-                    var shownPresets = Sim.PresetNames.Where(n => presetFilter.Length == 0 || n.Contains(presetFilter, StringComparison.OrdinalIgnoreCase)).ToList();
-                    <DropMenu Class="right preset-menu" Label="Load preset" OnClose="@(() => presetMenuOpen = false)" Total="Sim.PresetNames.Count"
-                              @bind-Filter="presetFilter" FilterPlaceholder="Filter presets…">
-                        <Head><div class="dd-lbl">Load preset into plan</div></Head>
-                        <ChildContent>
-                            @if (Sim.PresetNames.Count == 0)
-                            {
-                                <div class="muted dd-empty">No presets available.</div>
-                            }
-                            else if (shownPresets.Count == 0)
-                            {
-                                <div class="dd-none">No preset matches “@presetFilter”.</div>
-                            }
-                            @foreach (var p in shownPresets)
-                            {
-                                var preset = p;
-                                <button type="button" class="dd-item" role="menuitem" title="@preset"
-                                        disabled="@locked" @onclick="() => { presetMenuOpen = false; DoLoad(preset); }">
-                                    <span class="dd-text">@preset</span>
-                                </button>
-                            }
-                        </ChildContent>
-                    </DropMenu>
-                }
-            </div>
-            @if (isIdlePlan)
-            {
-                <div class="dd">
-                    <button type="button" class="btn ghost small more-menu-btn @(editMenuOpen ? "on" : "")"
-                            aria-haspopup="menu" aria-expanded="@Aria.Bool(editMenuOpen)"
-                            @onclick="ToggleEditMenu" aria-label="Plan actions" title="Plan actions">
-                        <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                            <circle cx="5" cy="12" r="2.2" />
-                            <circle cx="12" cy="12" r="2.2" />
-                            <circle cx="19" cy="12" r="2.2" />
-                        </svg>
-                    </button>
-                    @if (editMenuOpen)
-                    {
-                        <div class="dd-backdrop" @onclick="() => editMenuOpen = false"></div>
-                        <div class="dd-menu right" role="menu" aria-label="Plan actions">
-                            <div class="dd-lbl">Plan</div>
-                            <button type="button" class="dd-item" role="menuitem" disabled="@locked" @onclick="() => { editMenuOpen = false; ToggleAdd(); }">+ Add scenario</button>
-                            <button type="button" class="dd-item" role="menuitem" disabled="@locked" @onclick="() => { editMenuOpen = false; SelectPlan(); }">Plan settings</button>
-                            <div class="dd-sep" role="separator"></div>
-                            <button type="button" class="dd-item" role="menuitem" disabled="@locked" @onclick="() => { editMenuOpen = false; ClearPlan(); }">New Plan</button>
-                        </div>
-                    }
-                </div>
-            }
-            else
-            {
-                @if (s.CanEditPlan)
-                {
-                    <button type="button" class="btn secondary small" @onclick="EnterEditMode"
-                            title="Edit scenarios, spawning and parameters">
-                        Edit
-                    </button>
-                }
-                <div class="dd">
-                    <button type="button" class="btn ghost small more-menu-btn @(viewMenuOpen ? "on" : "")"
-                            aria-haspopup="menu" aria-expanded="@Aria.Bool(viewMenuOpen)"
-                            @onclick="ToggleViewMenu" aria-label="More actions" title="Run actions">
-                        <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                            <circle cx="5" cy="12" r="2.2" />
-                            <circle cx="12" cy="12" r="2.2" />
-                            <circle cx="19" cy="12" r="2.2" />
-                        </svg>
-                    </button>
-                    @if (viewMenuOpen)
-                    {
-                        <div class="dd-backdrop" @onclick="() => viewMenuOpen = false"></div>
-                        <div class="dd-menu right" role="menu" aria-label="Plan and run actions">
-                            @if (s.CanEditPlan)
-                            {
-                                <div class="dd-lbl">Plan</div>
-                                <button type="button" class="dd-item" role="menuitem" @onclick="() => { viewMenuOpen = false; StartNewPlan(); }">New Plan</button>
-                                <div class="dd-sep" role="separator"></div>
-                            }
-                            <div class="dd-lbl">Run</div>
-                            <button type="button" class="dd-item" role="menuitem" @onclick="() => { viewMenuOpen = false; Logs.Show(); }">Logs</button>
-                            @if (!DataMode.IsFakeMode && !string.IsNullOrEmpty(ApiRun.CurrentRunId))
-                            {
-                                <a class="dd-item" role="menuitem" href="@($"api/runs/{Uri.EscapeDataString(ApiRun.CurrentRunId)}/export?format=parquet")" download @onclick="() => viewMenuOpen = false">Export Parquet (.zip)</a>
-                            }
-                        </div>
-                    }
-                </div>
-            }
-        </div>
+        @if (isIdlePlan && !DataMode.IsFakeMode && returnRunId is not null)
+        {
+            <button type="button" class="btn secondary small" disabled="@openingResults" @onclick="ReturnToResultsAsync">
+                @(openingResults ? "Opening results…" : "← Back to results")
+            </button>
+        }
+        @if (isIdlePlan && returnError)
+        {
+            <span class="field-error" role="alert">Couldn’t open this run. Check Runs for available results.</span>
+        }
     </section>
 
     @if (undoEntries is not null)
@@ -181,32 +90,62 @@
             ? shutdowns.FirstOrDefault(p => string.Equals(p.ScriptId, plan.ShutdownScriptId, StringComparison.OrdinalIgnoreCase))
             : null;
     }
-    @if (viewingHistory)
+    @if (showingResults)
     {
         var totalFinished = s.Scenarios.Sum(x => x.Finished);
         var totalFailed = s.Scenarios.Sum(x => x.Failed);
         var totalSlow = s.Scenarios.Sum(x => x.SlowBees);
-        var totalOk = Math.Max(0, totalFinished - totalFailed - totalSlow);
-        <section class="run-launch-card history-info-card" aria-label="Stored run details">
-            <div class="history-info-head">
-                <div class="history-info-title">
-                    <span class="history-tag">HISTORY</span>
-                    <b class="mono">@(ApiRun.ActiveStartedUtc?.ToLocalTime().ToString("dd MMM yyyy · HH:mm:ss") ?? "Stored run")</b>
-                </div>
-                <button type="button" class="btn primary small" @onclick="ApiRun.ReturnToLive" title="Switch back to Live mode to start a new run">Back to live</button>
+        var totalFast = Math.Max(0, totalFinished - totalFailed - totalSlow);
+        <section class="run-launch-card history-info-card" aria-label="Run results">
+            <div class="history-info-title">
+                @if (!s.IsHistorical)
+                {
+                    <span class="history-tag">FINISHED</span>
+                }
+                <b class="mono">@s.StartedUtc?.ToLocalTime().ToString("dd MMM yyyy · HH:mm:ss")</b>
             </div>
             <div class="history-info-stats">
                 <span class="hi-stat"><small>duration</small> <b>@Format.Time(s.Elapsed)</b></span>
-                <span class="hi-stat good"><HexBadge Kind="ok" Size="15" StrokeWidth="7" /> <b>@Format.Num(totalOk)</b> <small>success</small></span>
-                <span class="hi-stat @(totalFailed > 0 ? "bad" : "")"><HexBadge Kind="bad" Size="15" StrokeWidth="7" /> <b>@Format.Num(totalFailed)</b> <small>failed</small></span>
-                <span class="hi-stat @(totalSlow > 0 ? "warn" : "")"><HexBadge Kind="warn" Size="15" StrokeWidth="7" /> <b>@Format.Num(totalSlow)</b> <small>slow</small></span>
-                <span class="hi-stat"><small>logs</small> <b>@Format.Num((int)Math.Min(int.MaxValue, ApiRun.TotalServerLogs))</b></span>
+                <span class="hi-stat @(totalFast > 0 ? "good" : "zero")"><AppIcon Name="check" Size="15" /> <b>@Format.Num(totalFast)</b> <small>fast</small></span>
+                <span class="hi-stat @(totalFailed > 0 ? "bad" : "zero")"><AppIcon Name="fail" Size="15" /> <b>@Format.Num(totalFailed)</b> <small>failed</small></span>
+                <span class="hi-stat @(totalSlow > 0 ? "warn" : "zero")"><AppIcon Name="clock" Size="15" /> <b>@Format.Num(totalSlow)</b> <small>slow</small></span>
+                @if (!DataMode.IsFakeMode)
+                {
+                    <span class="hi-stat"><small>logs</small> <b>@Format.Num((int)Math.Min(int.MaxValue, ApiRun.TotalServerLogs))</b></span>
+                }
             </div>
         </section>
     }
-    else   @* the bar stays while a run goes (disabled, "Running…"), so the cards do not move when it starts or ends (brain 0071); the player bar at the bottom holds the run's controls (brain 0027) *@
+    else if (locked)
+    {
+        var rate = s.Elapsed >= 3 ? Format.Num(s.Scenarios.Sum(x => x.Starts) * 60 / s.Elapsed) : "–";
+        var failed = s.Scenarios.Sum(x => x.Failed);
+        var slow = s.Scenarios.Sum(x => x.SlowBees);
+        <section class="run-metrics" aria-label="Run summary">
+            <div class="run-clock">
+                <small>Elapsed</small>
+                <strong>@Format.Time(s.Elapsed) <em>/ @Format.Time(plan.DurationSeconds)</em></strong>
+                <progress aria-label="Run progress" max="@Math.Max(1, plan.DurationSeconds)" value="@((int)s.Elapsed)"></progress>
+            </div>
+            <button type="button" @onclick="() => Logs.Show()" title="Open logs">
+                <small>In flight</small><strong>@Format.Num(s.Scenarios.Sum(x => x.InFlight))</strong>
+            </button>
+            <div><small>Bees/min</small><strong>@rate <em>/ @Format.Num(totalPlanRate)</em></strong></div>
+            <button type="button" @onclick="() => Logs.Show(null, null, BeeShow.Failed)" title="Open failed bee logs">
+                <small>Failed</small><strong class="@(failed > 0 ? "bad" : "")">@Format.Num(failed)</strong>
+            </button>
+            <button type="button" @onclick="() => Logs.Show(null, null, BeeShow.Slow)" title="Open slow bee logs">
+                <small>Slow</small><strong class="@(slow > 0 ? "warn" : "")">@Format.Num(slow)</strong>
+            </button>
+        </section>
+    }
+    else
     {
     <section class="run-launch-card" aria-label="Run and preflight controls">
+        @if (returnRunId is not null && !DataMode.IsFakeMode)
+        {
+            <div class="plan-context muted">Changes sync to the current plan. Previous results stay unchanged.</div>
+        }
         <div class="plan-ctrl @(planErr.ContainsKey("dur") ? "is-invalid" : "")">
             <label for="p-dur">Duration</label>
             <DurationSlider Id="p-dur" Seconds="plan.DurationSeconds" Disabled="locked" Invalid='planErr.ContainsKey("dur")'
@@ -258,64 +197,41 @@
         else
         {
             <div class="run-pf-row">
-                @if (locked)
-                {
-                    <button type="button" class="run-pf-trigger is-stop"
-                            @onclick="Sim.Stop"
-                            title="Stop the running load test">
-                        <span class="run-pf-play" aria-hidden="true">
-                            <svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor"><rect x="4" y="4" width="16" height="16" rx="2.5"/></svg>
-                        </span>
-                        <span class="run-pf-text"><b>Stop run</b></span>
-                    </button>
-                }
-                else
-                {
-                    <button type="button" class="run-pf-trigger"
-                            disabled="@(plan.Scenarios.Count == 0)"
-                            @onclick="StartRun"
-                            title="@(hasPreflight ? "Run the preflight, then start the scenarios" : "Start load test run")">
-                        <span class="run-pf-play" aria-hidden="true">
-                            <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.2v13.6a.8.8 0 0 0 1.2.7l11-6.8a.8.8 0 0 0 0-1.4l-11-6.8A.8.8 0 0 0 8 5.2z"/></svg>
-                        </span>
-                        <span class="run-pf-text"><b>Start run</b></span>
-                    </button>
-                }
-                @if (!isIdlePlan)
-                {
-                    <button type="button" class="pe-plan-pill run-plan-btn" disabled="@s.IsPlanReadOnly" @onclick="OpenPlanSettings"
-                            title="Configure plan limits, preflight and shutdown">
-                        <span>Plan settings</span>
-                    </button>
-                }
+                <button type="button" class="run-pf-trigger"
+                        disabled="@(openingResults || plan.Scenarios.Count == 0)"
+                        @onclick="StartRun"
+                        title="@(hasPreflight ? "Run the preflight, then start the scenarios" : "Start load test run")">
+                    <span class="run-pf-play" aria-hidden="true">
+                        <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.2v13.6a.8.8 0 0 0 1.2.7l11-6.8a.8.8 0 0 0 0-1.4l-11-6.8A.8.8 0 0 0 8 5.2z"/></svg>
+                    </span>
+                    <span class="run-pf-text"><b>Start run</b></span>
+                </button>
+                <EnvironmentPicker />
             </div>
-            @if (isIdlePlan)
-            {
-                <div class="pe-plan-chips">
-                    <button type="button" class="pe-plan-pill @(isPlanSelected ? "active" : "")" disabled="@locked" @onclick="SelectPlan" title="Configure plan-wide max in-flight limit">
-                        <span>Max in-flight</span>
-                        <b>@(plan.MaxConcurrency > 0 ? plan.MaxConcurrency.ToString(System.Globalization.CultureInfo.InvariantCulture) : "Unlimited")</b>
+            <div class="pe-plan-chips">
+                <button type="button" class="pe-plan-pill @(isPlanSelected ? "active" : "")" disabled="@locked" @onclick="SelectPlan" title="Configure plan-wide max in-flight limit">
+                    <span>Max in-flight</span>
+                    <b>@(plan.MaxConcurrency > 0 ? plan.MaxConcurrency.ToString(System.Globalization.CultureInfo.InvariantCulture) : "Unlimited")</b>
+                </button>
+                <button type="button" class="pe-plan-pill @(isPlanSelected ? "active" : "")" disabled="@locked" @onclick="SelectPlan" title="Configure plan-wide slow-call threshold">
+                    <span>Slow above</span>
+                    <b>@(plan.SlowThresholdMs is > 0 ? Format.Ms(plan.SlowThresholdMs.Value) : "Auto")</b>
+                </button>
+                @if (!DataMode.IsFakeMode)
+                {
+                    <button type="button" class="pe-plan-pill @(isPlanSelected ? "active" : "")" disabled="@locked" @onclick="SelectPlan" title="Configure preflight script">
+                        <span>Preflight</span>
+                        <b>@(hasPreflight ? (activePf?.FileName ?? $"{plan.PreflightScriptId}.cs") : "none")</b>
                     </button>
-                    <button type="button" class="pe-plan-pill @(isPlanSelected ? "active" : "")" disabled="@locked" @onclick="SelectPlan" title="Configure plan-wide slow-call threshold">
-                        <span>Slow above</span>
-                        <b>@(plan.SlowThresholdMs is > 0 ? Format.Ms(plan.SlowThresholdMs.Value) : "Auto")</b>
+                    <button type="button" class="pe-plan-pill @(isPlanSelected ? "active" : "")" disabled="@locked" @onclick="SelectPlan" title="Configure shutdown program">
+                        <span>Shutdown</span>
+                        <b>@(hasShutdown ? (activeSd?.FileName ?? $"{plan.ShutdownScriptId}.cs") : "none")</b>
                     </button>
-                    @if (!DataMode.IsFakeMode)
-                    {
-                        <button type="button" class="pe-plan-pill @(isPlanSelected ? "active" : "")" disabled="@locked" @onclick="SelectPlan" title="Configure preflight script">
-                            <span>Preflight</span>
-                            <b>@(hasPreflight ? (activePf?.FileName ?? $"{plan.PreflightScriptId}.cs") : "none")</b>
-                        </button>
-                        <button type="button" class="pe-plan-pill @(isPlanSelected ? "active" : "")" disabled="@locked" @onclick="SelectPlan" title="Configure shutdown program">
-                            <span>Shutdown</span>
-                            <b>@(hasShutdown ? (activeSd?.FileName ?? $"{plan.ShutdownScriptId}.cs") : "none")</b>
-                        </button>
-                    }
-                    <button type="button" class="pe-plan-pill @(isPlanSelected ? "active" : "")" disabled="@locked" @onclick="SelectPlan" title="Edit plan limits and lifecycle scripts">
-                        <span>Plan settings</span>
-                    </button>
-                </div>
-            }
+                }
+                <button type="button" class="pe-plan-pill @(isPlanSelected ? "active" : "")" disabled="@locked" @onclick="SelectPlan" title="Edit plan limits and lifecycle scripts">
+                    <span>Plan settings</span>
+                </button>
+            </div>
         }
     </section>
     }
@@ -465,7 +381,7 @@
                                     <p class="pe-insp-desc" title="@scenario.Description">@scenario.Description</p>
                                 }
                                 <div class="pe-sec-head">
-                                    <span>Identity &amp; Spawning</span>
+                                    <span class="pe-sec-title"><AppIcon Name="gauge" Size="17" />Identity &amp; Spawning</span>
                                     <span class="mono pe-sec-rate">@Format.Rate(c.EffectiveRatePerMinute()) @Terms.PerMinuteShort</span>
                                 </div>
                                 <div class="pe-param-list">
@@ -613,7 +529,7 @@
                                 @if (scenario.Spec.Fields.Any(f => !f.Advanced))
                                 {
                                     <div class="pe-sec-head" @key="@((c, "params"))">
-                                        <span>Scenario Parameters</span>
+                                        <span class="pe-sec-title"><AppIcon Name="parameters" Size="17" />Scenario Parameters</span>
                                         <span class="mono">@scenario.Name</span>
                                     </div>
                                     <div class="form param-grid pe-flat-params">
@@ -640,12 +556,8 @@
         {
             <section class="plan-empty" aria-label="Empty plan">
                 <h2>Current plan is empty</h2>
-                <p class="muted">Add a scenario from the catalog or load a preset to begin configuring your load mix.</p>
+                <p class="muted">Add a scenario from the catalog to get started.</p>
                 <div class="plan-empty-actions">
-                    @if (!locked && Sim.PresetNames.Count > 0)
-                    {
-                        <button type="button" class="btn ghost" @onclick="TogglePresetMenu">Load preset…</button>
-                    }
                     <button type="button" class="btn primary" @onclick="ToggleAdd" disabled="@locked">+ Add scenario</button>
                 </div>
             </section>
@@ -805,19 +717,14 @@
         @if (s.Count == 0 && (DataMode.IsFakeMode || ApiRun.HasLoadedPlan || !ApiRun.IsServerReachable))
         {
             <section class="plan-empty" aria-label="Empty plan">
-                <h2>This plan is empty</h2>
-                <p class="muted">Load a saved preset or edit the current plan to add scenarios.</p>
-                <div class="plan-empty-actions">
-                    @if (!locked && Sim.PresetNames.Count > 0)
-                    {
-                        <button type="button" class="btn ghost" @onclick="TogglePresetMenu">Load preset</button>
-                    }
-                    <button type="button" class="btn secondary" @onclick="EnterEditMode" disabled="@(locked || viewingHistory)">Edit plan</button>
-                </div>
+                <h2>No scenarios in this run</h2>
             </section>
         }
         else
         {
+            <div class="scenario-heading">
+                <h2>Scenarios (@s.Count)</h2>
+            </div>
             <div class="grid" aria-label="Scenarios">
                 @for (var i = 0; i < s.Count; i++)
                 {
@@ -828,7 +735,7 @@
                                   OnOpen="i => OpenScenario(i)"
                                   OnOpenFiltered="t => OpenScenario(t.Index, new(t.Filter))"
                                   OnOpenLogs="i => Logs.Show(entry: i)"
-                                  OnEdit="EditEntry" OnInspect="InspectEntry" ActionsDisabled="@s.IsPlanReadOnly"
+                                  OnInspect="InspectEntry"
                                   Steps="s.StepsOf(idx)" FailedPerStep="s.Store.FailedPerStep(idx)"
                                   InFlightPerStep="@(s.StepsOf(idx).Any && s.BeesInFlight is { } bif && idx < bif.Length ? StepLogic.InFlightCounts(s.StepsOf(idx), bif[idx], s.Elapsed) : null)"
                                   OnOpenStep="t => OpenScenario(t.Index, new(FailedStep: t.Step))"
@@ -872,10 +779,7 @@
     // Overview state
     /// <summary>Opens the scenario page (brain 0059); the overview's scroll position is remembered so the way back lands on the same card.</summary>
     private void OpenScenario(int index, ScenarioFilter filter = default) => Nav.NavigateTo(ScenarioLink.Href(index, filter));
-    private bool viewMenuOpen;
-    private bool editMenuOpen;
-    private bool presetMenuOpen;
-    private string presetFilter = string.Empty, addFilter = string.Empty, pickFilter = string.Empty;
+    private string addFilter = string.Empty, pickFilter = string.Empty;
     private List<PreflightScriptSummary> preflights = [];
     private List<PreflightScriptSummary> shutdowns = [];
     private bool pickerIsShutdown;
@@ -935,6 +839,8 @@
 
     protected override void OnInitialized()
     {
+        if (Sim.Current.IsIdlePlan && Nav.HistoryEntryState is { Length: > 0 } id)
+            returnRunId = id;
         wasRunning = Sim.IsRunning;
 
         Sim.Changed += OnChanged;
@@ -1000,31 +906,6 @@
         Sim.Start();
     }
 
-    private void TogglePresetMenu()
-    {
-        viewMenuOpen = false;
-        editMenuOpen = false;
-        presetMenuOpen = !presetMenuOpen;
-        presetFilter = string.Empty;
-    }
-
-    private void ToggleViewMenu()
-    {
-        presetMenuOpen = false;
-        viewMenuOpen = !viewMenuOpen;
-    }
-
-    private void ToggleEditMenu()
-    {
-        presetMenuOpen = false;
-        editMenuOpen = !editMenuOpen;
-    }
-
-    private void OnPresetKey(KeyboardEventArgs e)
-    {
-        if (e.Key == "Escape") presetMenuOpen = false;
-    }
-
     private void OnAddKey(KeyboardEventArgs e)
     {
         if (e.Key == "Escape") addOpen = false;
@@ -1037,12 +918,26 @@
         if (e.Key == "Escape") inspectEntry = null;
     }
 
+    private string? returnRunId;
+    private bool openingResults, returnError;
+
+    private async Task ReturnToResultsAsync()
+    {
+        if (returnRunId is not { Length: > 0 } id || openingResults || Sim.IsRunning) return;
+        openingResults = true;
+        returnError = false;
+        try
+        {
+            await ApiRun.LoadStoredRunAsync(id);
+            returnError = ApiRun.CurrentRunId != id;
+            if (!returnError) ClearDrawerState();
+        }
+        finally { openingResults = false; }
+    }
+
     private void EnterEditMode()
     {
         if (Sim.IsRunning || Sim.Current.IsHistorical) return;
-        viewMenuOpen = false;
-        editMenuOpen = false;
-        presetMenuOpen = false;
         Sim.EditPlan();
         selected = -1;
         inspectEntry = null;
@@ -1053,8 +948,8 @@
 
     private void ClearDrawerState()
     {
-        editMenuOpen = false;
-        presetMenuOpen = false;
+        returnRunId = null;
+        returnError = false;
         selected = -1;
         addOpen = false;
         preflightPickerOpen = false;
@@ -1299,20 +1194,6 @@
         addOpen = false;
     }
 
-    private void EditEntry(int idx)
-    {
-        if (Sim.IsRunning || (!DataMode.IsFakeMode && ApiRun.IsViewingHistory)) return;
-        EnterEditMode();
-        if (idx >= 0 && idx < Sim.Plan.Scenarios.Count) Select(idx);
-    }
-
-    private void OpenPlanSettings()
-    {
-        if (Sim.IsRunning || (!DataMode.IsFakeMode && ApiRun.IsViewingHistory)) return;
-        EnterEditMode();
-        SelectPlan();
-    }
-
     private void DuplicateAt(int idx)
     {
         if (Sim.IsRunning || idx < 0 || idx >= Sim.Plan.Scenarios.Count) return;
@@ -1335,28 +1216,6 @@
         ResetErrors();
     }
 
-    private void StartNewPlan()
-    {
-        if (Sim.IsRunning || (!DataMode.IsFakeMode && ApiRun.IsViewingHistory)) return;
-        EnterEditMode();
-        ClearPlan();
-    }
-
-    private void ClearPlan()
-    {
-        if (Sim.IsRunning) return;
-        var count = Sim.Plan.Scenarios.Count;
-        if (count > 0)
-        {
-            undoEntries = Sim.Plan.Scenarios.Select(x => x.Clone()).ToList();
-            undoMessage = $"Started a new plan (cleared {count} {(count == 1 ? "scenario" : "scenarios")}).";
-        }
-        Sim.ClearEntries();
-        selected = -1;
-        addOpen = false;
-        ResetErrors();
-    }
-
     private void UndoPlanChange()
     {
         if (undoEntries is null || Sim.IsRunning) return;
@@ -1367,18 +1226,6 @@
     }
 
     private void DismissUndo() => undoEntries = null;
-
-    private void DoLoad(string name)
-    {
-        if (Sim.Plan.Scenarios.Count > 0)
-        {
-            undoEntries = Sim.Plan.Scenarios.Select(x => x.Clone()).ToList();
-            undoMessage = $"Loaded preset “{name}” into plan.";
-        }
-        Sim.LoadPreset(name);
-        selected = -1;
-        ResetErrors();
-    }
 
     private void OnChanged()
     {

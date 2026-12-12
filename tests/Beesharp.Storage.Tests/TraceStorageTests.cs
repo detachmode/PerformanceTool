@@ -56,6 +56,7 @@ public class TraceStorageTests
     private static async Task AssertStoredAsync(IRunStorage storage, string runId = RunId)
     {
         var fetches = await storage.GetTraceFetchesAsync(runId);
+        Assert.Equal(7, (await storage.ListRunsAsync()).Single(r => r.RunId == runId).StoredTraceCount);
         Assert.Equal(8, fetches.Count);
         Assert.Equal([0, 1, 2, 3, 4, 5, 6, 7], fetches.Select(f => f.Sequence).ToArray());
         var found = fetches[5];

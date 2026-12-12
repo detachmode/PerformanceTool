@@ -1,0 +1,57 @@
+@implements IAsyncDisposable
+@inject IRunSource Sim
+@inject IJSRuntime JS
+
+@{
+    var label = Paused ? "Resume" : "Pause";
+}
+<button class="run-toggle" disabled="@Disabled" aria-label="@label run" @onclick="Toggle" title="@label run (Space)">
+    <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+        <path d="@(Paused ? "M4 1v14l11-7z" : "M3 2h3v12H3zM10 2h3v12h-3z")" />
+    </svg>
+    <span>@label</span>
+</button>
+<button class="run-stop" disabled="@Disabled" aria-label="Stop run" @onclick="Sim.Stop" title="Stop run">
+    <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><rect x="2" y="2" width="12" height="12" rx="2"/></svg>
+    <span>Stop</span>
+</button>
+
+@code {
+    [Parameter] public bool Paused { get; set; }
+    [Parameter] public bool Disabled { get; set; }
+
+    private DotNetObjectReference<RunControls>? self;
+    private IJSObjectReference? module;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        try
+        {
+            module = await JS.InvokeAsync<IJSObjectReference>("import", "./player-bar.js");
+            self = DotNetObjectReference.Create(this);
+            await module.InvokeVoidAsync("listen", self);
+        }
+        catch (JSException) { }
+    }
+
+    [JSInvokable]
+    public void Toggle()
+    {
+        if (!Sim.IsRunning || Sim.Current.Shutdown?.IsRunning == true) return;
+        if (Sim.Current.Paused) Sim.Resume();
+        else Sim.Pause();
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (module is not null)
+        {
+            try { await module.InvokeVoidAsync("unlisten"); }
+            catch (JSException) { }
+            try { await module.DisposeAsync(); }
+            catch (JSException) { }
+        }
+        self?.Dispose();
+    }
+}

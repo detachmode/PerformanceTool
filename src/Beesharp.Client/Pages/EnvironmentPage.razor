@@ -2,7 +2,7 @@
    entry bag per scenario entry; a finished run shows the final values. Calm UI (0016): flat panels, thin rows, details (the full value, who wrote it and when) only on expand.
    Every figure drills down (0029): counts expand, writers open the bee or the scenario entry. Colour carries meaning (0018), so runtime data stays neutral. *@
 @page "/environment"
-@layout MainLayout
+@layout RunLayout
 @implements IDisposable
 @using System.Text.Json.Nodes
 @using Beesharp.Services.Environments
@@ -12,7 +12,7 @@
 @inject DataModeState DataMode
 @inject NavigationManager Nav
 
-<PageTitle>Environment · Beesharp</PageTitle>
+<PageTitle>Runtime data · Beesharp</PageTitle>
 
 @{
     var s = Sim.Current;
@@ -40,7 +40,7 @@
     @* ---------- static values ---------- *@
     <section class="env-sec" aria-labelledby="env-static">
         <div class="env-head">
-            <h2 id="env-static">@(env?.Name ?? "Environment")</h2>
+            <h2 class="heading-with-ico" id="env-static"><AppIcon Name="stack" />@(env?.Name ?? "Environment")</h2>
             @if (env is not null) { <span class="muted">fixed during a run</span> }
             <span class="spacer"></span>
             <button type="button" class="btn ghost small" @onclick="() => EnvPopup.Show(Envs.ActiveName)">Configure…</button>
@@ -81,7 +81,7 @@
     @* ---------- runtime data ---------- *@
     <section class="env-sec" aria-labelledby="env-runtime">
         <div class="env-head">
-            <h2 id="env-runtime">Runtime data</h2>
+            <h2 class="heading-with-ico" id="env-runtime"><AppIcon Name="runtime" />Runtime data</h2>
             <span class="muted">written during the run</span>
             <span class="spacer"></span>
             <span class="muted env-state">@StateText(s)</span>

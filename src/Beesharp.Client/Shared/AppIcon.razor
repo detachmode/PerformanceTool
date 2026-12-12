@@ -1,0 +1,10 @@
+@* Renders one colorful gradient icon from the AppIcons sprite by name. *@
+<svg class="app-ico @Class" width="@Size" height="@Size" viewBox="0 0 24 24" aria-hidden="true">
+    <use href="#ic-@Name" />
+</svg>
+
+@code {
+    [Parameter, EditorRequired] public string Name { get; set; } = "";
+    [Parameter] public int Size { get; set; } = 18;
+    [Parameter] public string? Class { get; set; }
+}

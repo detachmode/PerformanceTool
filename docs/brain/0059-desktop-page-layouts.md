@@ -1,6 +1,6 @@
 # 0059. Desktop and phone page layouts: top tabs, cards, the scenario as its own page, editor with a Try column, logs with a filter column
 
-- Status: Accepted (user, from the layout drafts in `docs/screenshots/2026-11-23-layout-drafts/`)
+- Status: Superseded by 0083 for workspace navigation and scenario expansion. Other decisions remain accepted.
 - Date: 2026-11-23
 
 ## What

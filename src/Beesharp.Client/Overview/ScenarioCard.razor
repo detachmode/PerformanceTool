@@ -3,7 +3,6 @@
 @using System.Globalization
 @using Beesharp.Client.Chart
 @{
-    var cls = View.Failed > 0 ? "bad" : View.SlowCalls > 0 ? "warn" : !Idle && View.Finished > 0 ? "calm-ok" : "";
     var actual = Elapsed > 0 ? View.Starts / (Elapsed / 60) : 0;
     var isActive = IsLive || View.InFlight > 0;
     var finished = View.Finished;
@@ -22,17 +21,10 @@
         slowOnlyCount = Math.Max(0, Math.Min(View.SlowBees, finished - failedCount));
         fastCount = Math.Max(0, finished - failedCount - slowOnlyCount);
     }
-    var okCount = fastCount;
-    var (titleMain, titleSub) = SplitLabel(Label);
-    var handlePrefix = !string.IsNullOrWhiteSpace(ScenarioType) && !string.Equals(ScenarioType, titleMain, StringComparison.OrdinalIgnoreCase)
-        ? ScenarioType
-        : !string.IsNullOrWhiteSpace(Subtitle) && !string.Equals(Subtitle, titleMain, StringComparison.OrdinalIgnoreCase)
-            ? Subtitle
-            : "";
+    var cls = Idle || finished == 0 ? "" : failedCount > 0 ? "bad" : slowOnlyCount > 0 ? "warn" : "calm-ok";
     var rateText = Idle
         ? (Shape.Length > 0 ? Shape : $"{Format.Rate(Target)} {Terms.PerMinuteShort}")
         : $"{Format.Rate(actual)} / {Format.Rate(Target)} {Terms.PerMinuteShort}" + (Shape.Length > 0 ? $" · {Shape}" : "");
-    var handleText = string.IsNullOrEmpty(handlePrefix) ? rateText : $"{handlePrefix} · {rateText}";
 
     var reason = View.Failed > 0
         ? Format.Plural(View.Failed, "error", "errors") + (View.SlowCalls > 0 ? " · " + Format.Plural(View.SlowCalls, "slow", "slow") : "")
@@ -43,7 +35,7 @@
             ? Format.Rate(Target) + " bees per minute" + (Shape.Length > 0 ? " (bursts of " + Shape + ")" : "")
             : isActive
                 ? View.InFlight + " active bees, " + Format.Num(View.Finished) + " finished, " + Format.Rate(actual) + " of " + Format.Rate(Target) + " bees per minute"
-                : Format.Num(okCount) + " success, " + Format.Num(View.Failed) + " failed, " + Format.Num(View.SlowBees) + " slow, " + Format.Rate(actual) + " of " + Format.Rate(Target) + " bees per minute")
+                : Format.Num(fastCount) + " fast, " + Format.Num(failedCount) + " failed, " + Format.Num(slowOnlyCount) + " slow, " + Format.Rate(actual) + " of " + Format.Rate(Target) + " bees per minute")
         + (reason.Length > 0 ? ", " + reason : "")
         + (Idle ? ". Edit settings" : ". Open details")
         + (Edited ? ". Changed since the preset was loaded" : "");
@@ -61,14 +53,7 @@
      @onkeydown="OnCardKey">
 
     <div class="pe-head sc-head">
-        <div class="pe-title-wrap">
-            <div class="sc-title">
-                <span class="pe-name" title="@titleMain">@titleMain</span>
-                @if (!string.IsNullOrEmpty(titleSub)) { <span class="sc-sub" title="@titleSub">@titleSub</span> }
-                @if (Edited) { <i class="edit-dot" title="Changed since the preset was loaded"></i> }
-            </div>
-            <span class="pe-type" title="@handleText">@handleText</span>
-        </div>
+        <ScenarioCardTitle Label="@Label" Detail="@rateText" ScenarioType="@ScenarioType" Subtitle="@Subtitle" Edited="Edited" />
         <div class="pe-actions">
             @if (!Idle && OnOpenLogs.HasDelegate)
             {
@@ -114,7 +99,13 @@
         <div class="sc-figs">
             @if (View.Finished > 0)
             {
-                <span class="sc-big @(View.Failed > 0 ? "bad" : View.SlowBees > 0 ? "warn" : "good")">@FmtPct(fastPct)<small>% fast</small></span>
+                var (tone, percent, outcome) = cls switch
+                {
+                    "bad" => ("bad", failPct, "failed"),
+                    "warn" => ("warn", slowPct, "slow"),
+                    _ => ("good", fastPct, "fast")
+                };
+                <span class="sc-big @tone">@FmtPct(percent)%<small>@outcome</small></span>
             }
             else if (isActive)
             {
@@ -129,9 +120,9 @@
             {
                 <span class="sc-count run"><HexBadge Kind="spin" Size="15" /> @Format.Num(View.InFlight) active</span>
             }
-            else if (View.Failed == 0 && View.SlowBees == 0 && View.Finished > 0 && !isActive)
+            else if (cls == "calm-ok" && !isActive)
             {
-                <span class="sc-count good"><HexBadge Kind="ok" Size="15" StrokeWidth="7" /> all fast</span>
+                <span class="sc-count good"><AppIcon Name="check" Size="15" /> all fast</span>
             }
         </div>
 
@@ -143,13 +134,13 @@
                 @if (failPct > 0) { <i class="bad" style="width:@(failPct.ToString("0.##", CultureInfo.InvariantCulture))%"></i> }
             </div>
             <div class="sc-hleg">
-                <span class="sc-hitem good" title="@Format.Plural(okCount, "fast bee", "fast bees")">
-                    <i class="sc-dot good" aria-hidden="true"></i><b>@FmtPct(fastPct)%</b> fast <span class="sc-hc">(@Format.Num(okCount))</span>
+                <span class="sc-hitem good" title="@Format.Plural(fastCount, "fast bee", "fast bees")">
+                    <i class="sc-dot good" aria-hidden="true"></i><b>@FmtPct(fastPct)%</b> fast <span class="sc-hc">(@Format.Num(fastCount))</span>
                 </span>
                 @if (slowOnlyCount > 0)
                 {
                     <button type="button" class="sc-hitem warn sc-hbtn" @onclick="() => OnOpenFiltered.InvokeAsync((Index, DetailFilter.Slow))" @onclick:stopPropagation="true"
-                            title="Open @Format.Plural(View.SlowBees, "slow bee", "slow bees")">
+                            title="Open @Format.Plural(slowOnlyCount, "slow bee", "slow bees")">
                         <i class="sc-dot warn" aria-hidden="true"></i><b>@FmtPct(slowPct)%</b> slow <span class="sc-hc">(@Format.Num(slowOnlyCount))</span>
                     </button>
                 }
@@ -316,12 +307,4 @@
 
     private static string FmtPct(double pct) =>
         pct <= 0 ? "0" : pct >= 100 ? "100" : pct.ToString("0.0", CultureInfo.InvariantCulture);
-
-    private static (string Main, string Sub) SplitLabel(string label)
-    {
-        var open = label.LastIndexOf(" (", StringComparison.Ordinal);
-        if (open > 0 && label.EndsWith(')'))
-            return (label[..open], label[(open + 1)..]);
-        return (label, "");
-    }
 }

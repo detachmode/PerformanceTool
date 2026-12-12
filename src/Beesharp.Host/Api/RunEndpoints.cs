@@ -1,3 +1,4 @@
+using Beesharp.Services.TraceStore;
 using Beesharp.Services;
 using Beesharp.Services.Scenarios;
 using Beesharp.Services.Storage;
@@ -44,8 +45,22 @@ public static class RunEndpoints
     /// </remarks>
     public static IEndpointRouteBuilder MapRunEndpoints(this IEndpointRouteBuilder app)
     {
-        app.MapGet("/api/runs", (int? limit, IRunStorage storage, CancellationToken ct) =>
-            storage.ListRunsAsync(limit ?? 50, ct));
+        app.MapGet("/api/runs", async (int? limit, IRunStorage storage, PlanWorkspace workspace, CancellationToken ct) =>
+        {
+            var list = await storage.ListRunsAsync(limit ?? 50, ct);
+            var presets = await workspace.ListPresetsAsync(ct);
+            if (presets.Count == 0 || list.Count == 0) return list;
+            var bySummary = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var p in presets)
+            {
+                if (LoadPlan.SummarizeName(p.Plan) is { } summary && !bySummary.ContainsKey(summary))
+                    bySummary[summary] = p.Name;
+            }
+            if (bySummary.Count == 0) return list;
+            return list.Select(r => r.PlanName is { } pn && bySummary.TryGetValue(pn, out var presetName)
+                ? r with { PlanName = presetName }
+                : r).ToList();
+        });
         app.MapGet("/api/runs/current", (int? afterSeq, int? afterIndex, string? runId, int? maxBees, RunManager runs) =>
             runs.GetCurrent(afterSeq ?? -1, maxBees ?? 2000, afterIndex, runId));
         // Runtime data (brain 0052): the run bag and the entry bags of the active run (live), or the final values of a stored run.
@@ -80,7 +95,14 @@ public static class RunEndpoints
                 // No plan in the body = start the server's Live plan. A plan in the body becomes the Live plan.
                 if (body?.Plan is { } given) workspace.SetPlan(given);
                 var envName = string.IsNullOrWhiteSpace(body?.EnvironmentName) ? workspace.DefaultEnvironment : body.EnvironmentName;
-                return Results.Ok(await runs.StartAsync(body?.Plan ?? workspace.GetPlan(), envName, ct));
+                var planToRun = (body?.Plan ?? workspace.GetPlan()).Clone();
+                if (string.IsNullOrWhiteSpace(planToRun.PresetName))
+                {
+                    var activePreset = workspace.GetState().PresetName;
+                    if (!string.IsNullOrWhiteSpace(activePreset) && !string.Equals(activePreset, PlanWorkspace.DefaultPresetName, StringComparison.OrdinalIgnoreCase))
+                        planToRun.PresetName = activePreset;
+                }
+                return Results.Ok(await runs.StartAsync(planToRun, envName, ct));
             }
             catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
             {
@@ -91,6 +113,8 @@ public static class RunEndpoints
         // Pause holds the run (no new bees, the run time stands still, bees in flight finish); resume goes on; stop ends it (brain 0027).
         app.MapPost("/api/runs/pause", (RunManager runs) => runs.Pause());
         app.MapPost("/api/runs/resume", (RunManager runs) => runs.Resume());
+        app.MapGet("/api/runs/{runId}/snapshot", async (string runId, RunManager runs, CancellationToken ct) =>
+            await runs.GetStoredRunSnapshotAsync(runId, ct) is { } snap ? Results.Ok(snap) : Results.NotFound());
         app.MapPost("/api/runs/{runId}/load", async (string runId, RunManager runs, CancellationToken ct) =>
         {
             try
@@ -199,12 +223,17 @@ public static class RunEndpoints
                 new SlowestCallsQuery(limit ?? 20, entry, scenario, step, endpoint, slowOnly ?? false, failedOnly ?? false, minMs, search),
                 ct));
         });
+        app.MapGet("/api/runs/{runId}/traces", async (string runId, IRunStorage storage, CancellationToken ct) =>
+            Results.Ok((await storage.GetTraceFetchesAsync(runId, ct)).Where(t => t.Status == TraceFetchStatus.Found && t.SpanCount > 0)));
+
         // Distributed traces fetched into the run (brain 0065). A trace that is not stored is a 200 with found=false and the reason, so the client can print why.
         app.MapGet("/api/runs/{runId}/traces/{key}", async (
             string runId,
             string key,
             int? call,
             int? maxSpans,
+            bool? lookup,
+            IServiceProvider services,
             RunManager runs,
             IRunStorage storage,
             CancellationToken ct) =>
@@ -212,9 +241,29 @@ public static class RunEndpoints
             if (runs.IsCurrent(runId)) await storage.FlushAsync(ct);
             try
             {
-                return await storage.GetTraceViewAsync(runId, new TraceViewQuery(key, call, Math.Clamp(maxSpans ?? 50, 1, 5000)), ct) is { } view
-                    ? Results.Ok(view)
-                    : Results.NotFound();
+                var limit = Math.Clamp(maxSpans ?? 50, 1, 5000);
+                var view = await storage.GetTraceViewAsync(runId, new TraceViewQuery(key, call, limit), ct);
+                if (view is null) return Results.NotFound();
+
+                // Optional, read-only lookup in a host-provided Jaeger. Only use IDs from recorded bees.
+                if (lookup == true && !view.Found && call is null && view.Sequence is int seq &&
+                    view.TraceId.Length == 32 && view.TraceId.All(Uri.IsHexDigit) &&
+                    services.GetService<JaegerTraceStore>() is { } store &&
+                    await storage.GetRunAsync(runId, ct) is { } run)
+                {
+                    var now = DateTimeOffset.UtcNow;
+                    var result = await store.GetTraceAsync(view.TraceId, run.StartedUtc.AddMinutes(-10), now.AddMinutes(10), ct);
+                    if (result.Outcome != TraceLookupOutcome.Found)
+                        return Results.Ok(view with { ReasonText = result.Outcome == TraceLookupOutcome.NotFound
+                            ? "Jaeger has no spans for this bee. Its trace may have expired or been sampled out."
+                            : "Could not read the trace from Jaeger. Try again later." });
+                    var bee = await storage.GetBeeDetailAsync(runId, seq, ct);
+                    if (bee is null) return Results.NotFound();
+                    var record = new TraceFetchDto(view.TraceId, seq, TraceFetchStatus.Found, null, result.Spans.Count, 1, ["on demand"], now);
+                    view = TraceAnalytics.ComposeView(runId, new TraceAnalytics.BeeTraceInfo(seq, view.TraceId, bee.DurationMs, []),
+                        null, limit, [record], result.Spans);
+                }
+                return Results.Ok(view);
             }
             catch (ArgumentException ex) { return Results.BadRequest(new { error = ex.Message }); }
         });

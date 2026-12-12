@@ -6,16 +6,26 @@
 @inject IEnvironmentSource Envs
 @inject EnvironmentsPopupState Popup
 
-<div class="overlay envs" tabindex="-1" @ref="root" @onkeydown="OnKey" @onclick="TryClose" role="presentation">
-    <div class="dialog env-dialog" role="dialog" aria-modal="true" aria-labelledby="env-title" @onclick:stopPropagation="true">
-        <div class="dlg-head">
-            <h2 id="env-title">Environments</h2>
-            <span class="muted env-sub">Fill <code>{{Key}}</code> in scenario values</span>
-            <span class="spacer"></span>
-            @if (current is not null && Dirty(current)) { <span class="unsaved" role="status"><i></i>Unsaved changes</span> }
-            else if (savedNote) { <span class="saved" role="status">Saved ✓</span> }
-            <button class="icon-btn" @onclick="TryClose" aria-label="Close">✕</button>
-        </div>
+<div class="@(Inline ? "env-inline-host" : "overlay envs")" tabindex="-1" @ref="root" @onkeydown="OnKey" @onclick="OnBackdropClick" role="presentation">
+    <div class="@(Inline ? "env-page-panel env-dialog" : "dialog env-dialog")" role="@(Inline ? null : "dialog")" aria-modal="@(Inline ? null : "true")" aria-labelledby="@(Inline ? null : "env-title")" @onclick:stopPropagation="true">
+        @if (!Inline)
+        {
+            <div class="dlg-head">
+                <h2 id="env-title">Environments</h2>
+                <span class="muted env-sub">Fill <code>{{Key}}</code> in scenario values</span>
+                <span class="spacer"></span>
+                @if (current is not null && Dirty(current)) { <span class="unsaved" role="status"><i></i>Unsaved changes</span> }
+                else if (savedNote) { <span class="saved" role="status">Saved ✓</span> }
+                <button class="icon-btn" @onclick="TryClose" aria-label="Close">✕</button>
+            </div>
+        }
+        else if ((current is not null && Dirty(current)) || savedNote)
+        {
+            <div class="env-inline-status">
+                @if (current is not null && Dirty(current)) { <span class="unsaved" role="status"><i></i>Unsaved changes</span> }
+                else if (savedNote) { <span class="saved" role="status">Saved ✓</span> }
+            </div>
+        }
 
         @if (confirmClose)
         {
@@ -112,6 +122,10 @@
 </div>
 
 @code {
+    [Parameter] public bool Inline { get; set; }
+
+    private void OnBackdropClick() { if (!Inline) TryClose(); }
+
     private sealed class Draft
     {
         /// <summary>Name it was saved under, null while it is new.</summary>
@@ -211,9 +225,10 @@
 
     private void TryClose()
     {
+        if (Inline) return;
         if (drafts.Any(Dirty)) confirmClose = true;
         else Popup.Close();
     }
 
-    private void OnKey(KeyboardEventArgs e) { if (e.Key == "Escape") TryClose(); }
+    private void OnKey(KeyboardEventArgs e) { if (!Inline && e.Key == "Escape") TryClose(); }
 }

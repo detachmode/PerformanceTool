@@ -32,8 +32,9 @@
         <header class="bp-head">
             <div class="bp-top">
                 <b class="bp-title">
+                    @if (fb.Failed && !fb.Canceled) { <AppIcon Name="dead-bee" Size="24" /> } else { <AppIcon Name="bee" Size="20" /> }
                     <BeeChip Sequence="fb.Sequence" State="BeeOrder.StateOf(fb.Outcome)" Tint="fb.Tint" />
-                    <span class="bp-state @(fb.Failed ? "bad" : fb.SlowCalls > 0 ? "warn" : "good")">@(fb.Failed ? (fb.Canceled ? "Canceled" : "Failed") : fb.SlowCalls > 0 ? "Slow" : "Ok")</span>
+                    <span class="bp-state @(fb.Failed ? "bad" : fb.SlowCalls > 0 ? "warn" : "good")"><AppIcon Name="@(fb.Failed ? "fail" : fb.SlowCalls > 0 ? "clock" : "check")" Size="15" />@(fb.Failed ? (fb.Canceled ? "Canceled" : "Failed") : fb.SlowCalls > 0 ? "Slow" : "Ok")</span>
                 </b>
                 @Nav
             </div>
@@ -93,7 +94,7 @@
                     @* One trace per bee (brain 0063): every call below carries this trace ID in its traceparent. *@
                     <div class="trace-id" aria-label="Distributed trace of @fb.Name">
                         <span class="trace-id-label">Trace</span>
-                        <TraceIdView TraceId="@detail.TraceId" Title="@($"Trace ID of {fb.Name}: all its calls send it as traceparent")" />
+                        <TraceIdView RunId="@ApiRun.CurrentRunId" Sequence="fb.Sequence" TraceId="@detail.TraceId" Title="@($"Trace shared by all calls of {fb.Name}")" />
                     </div>
                 }
                 <ol class="calls" aria-label="Calls of @fb.Name">
@@ -290,7 +291,7 @@
         <div class="bp-tabs" role="tablist" aria-label="Bee view">
             @if (Steps.Any)
             {
-                <button type="button" role="tab" class="bp-tab @(ShownTab() == BeeTab.Steps ? "on" : "")" aria-selected="@Aria.Bool(ShownTab() == BeeTab.Steps)" @onclick="() => SetTab(BeeTab.Steps)">Steps<span class="n">@Steps.Count</span></button>
+                <button type="button" role="tab" class="bp-tab @(ShownTab() == BeeTab.Steps ? "on" : "")" aria-selected="@Aria.Bool(ShownTab() == BeeTab.Steps)" @onclick="() => SetTab(BeeTab.Steps)"><AppIcon Name="steps" Size="16" /> Steps<span class="n">@Steps.Count</span></button>
             }
             <button type="button" role="tab" class="bp-tab @(ShownTab() == BeeTab.Logs ? "on" : "")" aria-selected="@Aria.Bool(ShownTab() == BeeTab.Logs)" @onclick="() => SetTab(BeeTab.Logs)"><text>Logs</text>@if (hasDetail) { <span class="n">@LogCount()</span> }</button>
             <button type="button" role="tab" class="bp-tab @(ShownTab() == BeeTab.Calls ? "on" : "")" aria-selected="@Aria.Bool(ShownTab() == BeeTab.Calls)" @onclick="() => SetTab(BeeTab.Calls)"><text>Calls</text>@if (hasDetail) { <span class="n">@CallCount()</span> }</button>

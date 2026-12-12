@@ -53,9 +53,9 @@ try {
     await page.goto(base + path);
     let booted = true;
     try {
-      // The boot splash disappears once Blazor has rendered the layout; the top bar's mode button is part of it.
+      // The boot splash disappears once Blazor has rendered the layout; wait for a usable workspace navigation control.
       await page.locator('#boot-splash').waitFor({ state: 'detached', timeout: 60_000 });
-      await page.locator('.mode-btn:visible').first().waitFor({ timeout: 10_000 });
+      await page.locator('.workspace-start:visible, button[aria-label="Workspace menu"]:visible').first().waitFor({ timeout: 10_000 });
     } catch {
       booted = false;
       const msg = await page.locator('#boot-error-msg').textContent().catch(() => null);

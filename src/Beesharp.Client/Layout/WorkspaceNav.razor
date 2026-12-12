@@ -1,0 +1,92 @@
+@inject IRunSource Sim
+@inject ApiRunSource ApiRun
+
+<nav class="workspace-nav @(Collapsed ? "collapsed" : "")" aria-label="Workspace">
+    <div class="workspace-head">
+        <a class="brand" href="" @onclick="Close" title="Beesharp">
+            <img class="workspace-logo" src="@(Collapsed ? "beesharp.svg" : "beesharp.svg#wordmark")" alt="BeeSharp" />
+        </a>
+        @if (OnToggleCollapse.HasDelegate)
+        {
+            <button type="button" class="nav-collapse-btn" @onclick="OnToggleCollapse"
+                    title="@(Collapsed ? "Expand sidebar" : "Collapse sidebar")"
+                    aria-label="@(Collapsed ? "Expand sidebar" : "Collapse sidebar")">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    @if (Collapsed)
+                    {
+                        <path d="m9 6 6 6-6 6" />
+                    }
+                    else
+                    {
+                        <path d="m15 6-6 6 6 6" />
+                    }
+                </svg>
+            </button>
+        }
+    </div>
+    <a class="workspace-start" href="plans" @onclick="Close" title="New run">
+        <span class="start-plus" aria-hidden="true">＋</span><span class="nav-lbl">New run</span>
+    </a>
+    <small>Workspace</small>
+    <NavLink href="" Match="NavLinkMatch.All" @onclick="Close" title="Runs">
+        <AppIcon Name="chart" Size="18" /><span class="nav-lbl">Runs</span>
+    </NavLink>
+    <NavLink href="traces" @onclick="Close" title="Traces">
+        <svg width="18" height="18" viewBox="0 0 20 20" aria-hidden="true">
+            <rect x="1" y="2" width="18" height="4" rx="1.5" fill="#86baff" />
+            <rect x="4" y="8" width="11" height="4" rx="1.5" fill="#a898f2" />
+            <rect x="8" y="14" width="5" height="4" rx="1.5" fill="#5ed5ca" />
+        </svg><span class="nav-lbl">Traces</span>
+    </NavLink>
+    <NavLink href="compare" @onclick="Close" title="Compare">
+        <AppIcon Name="compare" Size="18" /><span class="nav-lbl">Compare</span>
+    </NavLink>
+    <NavLink href="experimental" @onclick="Close" title="Experimental">
+        <AppIcon Name="flask" Size="18" /><span class="nav-lbl">Experimental</span>
+    </NavLink>
+    <small>Configure</small>
+    <NavLink href="plans" @onclick="Close" title="Plans">
+        <AppIcon Name="gauge" Size="18" /><span class="nav-lbl">Plans</span>
+    </NavLink>
+    <NavLink href="editor" @onclick="Close" title="Scripts">
+        <AppIcon Name="code" Size="18" /><span class="nav-lbl">Scripts</span>
+    </NavLink>
+    <NavLink href="environments" @onclick="Close" title="Environments">
+        <AppIcon Name="stack" Size="18" /><span class="nav-lbl">Environments</span>
+    </NavLink>
+    @if (!Collapsed && (RecentRuns.Count > 0 || RecentError is not null))
+    {
+        <small>Recent runs</small>
+        @foreach (var run in RecentRuns)
+        {
+            var name = string.IsNullOrWhiteSpace(run.PlanName) ? "Unnamed run" : run.PlanName;
+            var started = run.StartedUtc.ToLocalTime().ToString("dd MMM · HH:mm:ss");
+            var failed = run.FailedBees > 0 || !string.IsNullOrEmpty(run.Error);
+            var hint = $"{name} · {started} · {run.State} · {run.FailedBees} failed";
+            <button type="button" class="recent-run" @key="run.RunId" title="@hint"
+                    disabled="@OpeningRun" aria-current="@(ApiRun.CurrentRunId == run.RunId ? "true" : null)"
+                    @onclick="() => OnOpenRun.InvokeAsync(run.RunId)">
+                <AppIcon Name="@(failed ? "fail" : "check")" Size="14" />
+                <span class="nav-lbl">@name<time datetime="@run.StartedUtc.ToString("O")">@started</time></span>
+                <span class="visually-hidden">@run.State · @run.FailedBees failed</span>
+            </button>
+        }
+        @if (RecentError is not null)
+        {
+            <p class="bad recent-error" role="alert">@RecentError</p>
+        }
+    }
+    <NavLink class="workspace-settings" href="settings" @onclick="Close" title="Settings">
+        <AppIcon Name="sliders" Size="18" /><span class="nav-lbl">Settings</span>
+    </NavLink>
+</nav>
+
+@code {
+    [Parameter] public IReadOnlyList<StoredRunSummary> RecentRuns { get; set; } = [];
+    [Parameter] public EventCallback<string> OnOpenRun { get; set; }
+    [Parameter] public bool OpeningRun { get; set; }
+    [Parameter] public string? RecentError { get; set; }
+    [Parameter] public EventCallback Close { get; set; }
+    [Parameter] public bool Collapsed { get; set; }
+    [Parameter] public EventCallback OnToggleCollapse { get; set; }
+}

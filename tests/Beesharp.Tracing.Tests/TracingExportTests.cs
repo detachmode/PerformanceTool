@@ -90,6 +90,22 @@ public class TracingExportTests
     }
 
     [Fact]
+    public async Task Each_request_propagates_its_own_parent_span_in_the_same_bee_trace()
+    {
+        var result = await PlayActorDetailedAsync();
+        Assert.Equal(2, result.Calls.Count);
+        Assert.Equal(2, result.Traceparents.Count);
+        Assert.NotEqual(result.Calls[0].SpanId, result.Calls[1].SpanId);
+        for (var i = 0; i < result.Calls.Count; i++)
+        {
+            var call = result.Calls[i];
+            Assert.Equal(result.TraceId, call.TraceId);
+            Assert.StartsWith($"00-{result.TraceId}-{call.SpanId}-", result.Traceparents[i], StringComparison.Ordinal);
+            Assert.True(IsSampledTraceparent(result.Traceparents[i]));
+        }
+    }
+
+    [Fact]
     public async Task With_an_exporter_the_actor_step_and_call_spans_are_exported_and_nothing_else()
     {
         var exported = new List<Activity>();

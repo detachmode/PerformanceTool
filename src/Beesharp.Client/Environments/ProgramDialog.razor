@@ -2,7 +2,7 @@
    Shows the state, the failure text and the program's log lines. "Edit script" opens it in the script editor. *@
 @inject NavigationManager Nav
 
-<div class="overlay" tabindex="-1" @onclick="OnClose" role="presentation">
+<div class="overlay" tabindex="-1" @onclick="OnClose" @onkeydown='e => { if (e.Key == "Escape") _ = OnClose.InvokeAsync(); }' role="presentation">
     <div class="dialog" style="width:min(760px,100%)" role="dialog" aria-modal="true" aria-labelledby="prog-title" @onclick:stopPropagation="true">
         <div class="dlg-head">
             <h2 id="prog-title">@Title</h2>

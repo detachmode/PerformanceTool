@@ -3,8 +3,8 @@
 // For every width x height it opens the app in Fake mode (seeded run, no server data needed) and visits the Overview (finished, running, edit mode with the scenario
 // settings side panel), the scenario page, Calls, Logs, Editor and Environment. On each it checks:
 //   - no horizontal page scrollbar (document.scrollingElement.scrollWidth <= innerWidth),
-//   - the top bar and the player bar do not overflow and their items do not overlap,
-//   - fixed side panels (the scenario settings panel) reach from the top bar to the player bar, with no gap and not hidden behind it.
+//   - the workspace header and run tabs do not overflow and their items do not overlap,
+//   - fixed side panels (the scenario settings panel) reach from the header to the bottom edge, with no gap and not hidden behind it.
 // Exit code 1 on any failure. With --shots a screenshot per state and size goes into the folder (deviceScaleFactor 1).
 import { chromium } from 'playwright';
 import { mkdirSync } from 'node:fs';
@@ -28,7 +28,9 @@ function inspect() {
   const vis = e => { const r = e.getBoundingClientRect(); const c = getComputedStyle(e); return r.width > 0 && r.height > 0 && c.visibility !== 'hidden' && c.display !== 'none'; };
   const overlap = (a, b) => { const x = Math.min(a.right, b.right) - Math.max(a.left, b.left), y = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top); return x > 3 && y > 3; };
   const name = e => (e.className && typeof e.className === 'string' ? '.' + e.className.trim().split(/\s+/)[0] : e.tagName.toLowerCase()) + (e.textContent ? ` "${e.textContent.trim().slice(0, 18)}"` : '');
-  for (const sel of ['.top', '.player', '.runbar']) {
+  if (document.querySelector('.player, .tabbar, .runbar')) problems.push('unexpected bottom bar');
+  if (!document.querySelector('.breadcrumbs')) problems.push('missing breadcrumbs');
+  for (const sel of ['.top', '.run-context']) {
     const bar = [...document.querySelectorAll(sel)].find(vis);
     if (!bar) continue;
     if (bar.scrollWidth > bar.clientWidth + 1) problems.push(`${sel} overflows: scrollWidth ${bar.scrollWidth} > ${bar.clientWidth}`);
@@ -47,20 +49,19 @@ function inspect() {
       if (overlap(items[i].getBoundingClientRect(), items[j].getBoundingClientRect())) problems.push(`${sel}: ${name(items[i])} overlaps ${name(items[j])}`);
     }
   }
-  // Fixed side panels: from the top bar down to the player bar (or the window bottom), no gap.
-  const top = [...document.querySelectorAll('.top')].find(vis), player = [...document.querySelectorAll('.player')].find(vis);
+  // Fixed side panels: from the header to the window bottom, no gap.
+  const top = document.querySelector('.run-context') ?? document.querySelector('.top');
   const topBottom = top ? top.getBoundingClientRect().bottom : 0;
-  const floorY = player ? player.getBoundingClientRect().top : vh;
+  const floorY = vh;
   for (const sel of ['.ed-side', '.asst', '.asst-panel']) {
     for (const p of document.querySelectorAll(sel)) {
       if (!vis(p) || getComputedStyle(p).position !== 'fixed') continue;
       const r = p.getBoundingClientRect();
       if (Math.abs(r.top - topBottom) > 2) problems.push(`${sel} starts at ${Math.round(r.top)}, top bar ends at ${Math.round(topBottom)}`);
-      if (Math.abs(r.bottom - floorY) > 2) problems.push(`${sel} ends at ${Math.round(r.bottom)}, expected ${Math.round(floorY)} (${player ? 'player bar top' : 'window bottom'})`);
+      if (Math.abs(r.bottom - floorY) > 2) problems.push(`${sel} ends at ${Math.round(r.bottom)}, expected ${Math.round(floorY)} (window bottom)`);
       if (r.left < 0 || r.right > vw + 1) problems.push(`${sel} outside the window (${Math.round(r.left)}..${Math.round(r.right)})`);
     }
   }
-  // The page content must not be hidden behind a fixed bottom bar: the last element of the scrolling content can be reached (checked through the main's bottom padding).
   return problems;
 }
 
@@ -84,32 +85,63 @@ try {
       if (await link.count()) await link.click(); else await page.goto(`${base}/${path}`);
       await page.waitForTimeout(1200);
     };
+    // Choose the seeded simulator before boot, even when the Runs page has no run switcher.
+    await page.addInitScript(() => localStorage.setItem('perftool.fakeMode', 'true'));
     await page.goto(`${base}/`);
     await page.locator('#boot-splash').waitFor({ state: 'detached', timeout: 60_000 });
     await page.waitForTimeout(1500);
-    // Fake mode: the seeded finished run and scenarios with steps, independent of server data.
-    await page.locator('.mode-btn:visible').first().click();
-    await page.locator('.mode-runs-menu').getByText('Fake mode').click();
-    await page.waitForTimeout(2500);
 
-    await state('overview-finished');
+    await state('runs');
+    await state('overview-finished', () => go('overview'));
+    await state('overview-plan', async () => {
+      await go('plans');
+      await page.getByRole('button', { name: 'Configure plan', exact: true }).click();
+      await page.waitForSelector('.run-pf-trigger');
+    });
     if (!phone) {
       await state('overview-edit-panel', async () => {
-        await page.getByRole('button', { name: 'Edit', exact: true }).click();
         await page.waitForTimeout(600);
-        await page.locator('.sc-card').first().click();
+        await page.locator('.pe-card').first().click();
         await page.waitForSelector('.ed-side', { timeout: 5000 });
       });
-      await page.locator('.preset-bar').getByRole('button', { name: 'Done' }).dispatchEvent('click').catch(() => { });   // below 860 px the settings panel covers it
+      await page.getByRole('button', { name: 'Close panel', exact: true }).first().click();
     }
     await state('overview-running', async () => {
       await page.getByRole('button', { name: /Start run/ }).first().click();
       await page.waitForTimeout(1500);
     });
-    await page.getByRole('button', { name: /Stop/ }).first().click().catch(() => { });
+    await state('settings-running', async () => {
+      if (!await page.locator('.workspace-rail').isVisible()) {
+        await page.getByRole('button', { name: 'Workspace menu' }).click();
+      }
+      await page.locator('.workspace-settings:visible').click();
+      await page.waitForSelector('#set-mag');
+      if (await page.locator('.run-context').count()) throw new Error('Settings has run tabs');
+      await page.waitForSelector('.active-run');
+    });
+    await page.locator('.active-run').click();
+    await page.locator('.run-toggle').click();
+    await page.getByRole('button', {name:'Resume run'}).click();
+    await page.locator('.run-stop').click();
+    await page.locator('.active-run').waitFor({ state: 'detached' });
     await state('scenario', async () => { await page.locator('.sc-card').first().click(); await page.waitForSelector('.scn', { timeout: 5000 }); });
+    if (await page.locator('.expanded-heading a').count()) {
+      await page.locator('.expanded-heading a').click();
+      await page.locator('.expanded-scenario').waitFor({ state: 'detached' });
+    } else if (await page.locator('.breadcrumbs a[href="overview"]').count()) {
+      await page.locator('.breadcrumbs a[href="overview"]').click();
+      await page.waitForSelector('.run-overview');
+    }
     await state('calls', () => go('calls'));
+    if (phone) {
+      await page.waitForSelector('.run-identity time');
+      await page.locator('.endpoint-picker').click();
+      await page.waitForSelector('.endpoint-sheet');
+      await page.locator('.endpoint-sheet .sheet-close').click();
+    }
     await state('logs', () => go('logs'));
+    await page.locator('.breadcrumbs a[href="overview"]').click();
+    await page.waitForSelector('.run-overview');
     await state('editor', () => go('editor'));
     await state('environment', () => go('environment'));
     await page.close();

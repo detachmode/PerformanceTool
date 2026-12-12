@@ -177,7 +177,8 @@ public sealed record RunSnapshot(
     ProgramRun? Preflight = null,
     IReadOnlyList<ScenarioSteps>? Steps = null,
     RunViewMode ViewMode = RunViewMode.IdlePlan,
-    string Title = "")
+    string Title = "",
+    DateTimeOffset? StartedUtc = null)
 {
     /// <summary>The declared steps of a scenario entry (brain 0056); <see cref="ScenarioSteps.None"/> when it has none.</summary>
     public ScenarioSteps StepsOf(int entry) => Steps is not null && entry >= 0 && entry < Steps.Count ? Steps[entry] : ScenarioSteps.None;

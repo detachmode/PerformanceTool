@@ -59,6 +59,13 @@ public sealed class ApiRunSource : IRunSource
     public DateTimeOffset CurrentStartedUtc => activeStartedUtc;
     public DateTimeOffset? ActiveStartedUtc => string.IsNullOrEmpty(activeRunId) ? null : activeStartedUtc;
     public bool IsViewingHistory { get; private set; }
+    /// <summary>True while a live run is active on the server, even when this client is inspecting a stored historical run.</summary>
+    public bool IsLiveRunActive { get; private set; }
+    public string? LiveRunId { get; private set; }
+    public double LiveElapsed { get; private set; }
+    public bool LivePaused { get; private set; }
+    public bool LiveShutdownRunning { get; private set; }
+    public string? LiveTitle { get; private set; }
     /// <summary>Display title for the currently inspected historical run (matching preset name if any, otherwise timestamped run label).</summary>
     public string? HistoryTitle { get; private set; }
     public bool IsServerReachable { get; private set; } = true;
@@ -292,7 +299,7 @@ public sealed class ApiRunSource : IRunSource
                         await PullPlanAsync(ct);
                     }
 
-                    if (tick % 3 == 0 && !polling && !IsViewingHistory)
+                    if (tick % 3 == 0 && !polling)
                         await CheckRemoteRunAsync(ct);
                 }
                 catch (OperationCanceledException) { return; }
@@ -500,7 +507,10 @@ public sealed class ApiRunSource : IRunSource
         try
         {
             StopPolling();
-            var resp = await http.PostAsync($"api/runs/{Uri.EscapeDataString(targetRunId)}/load", null, ct);
+            var encoded = Uri.EscapeDataString(targetRunId);
+            var resp = await http.GetAsync($"api/runs/{encoded}/snapshot", ct);
+            if (!resp.IsSuccessStatusCode && resp.StatusCode is System.Net.HttpStatusCode.NotFound or System.Net.HttpStatusCode.MethodNotAllowed)
+                resp = await http.PostAsync($"api/runs/{encoded}/load", null, ct);
             if (resp.IsSuccessStatusCode)
             {
                 var dto = await resp.Content.ReadFromJsonAsync<LiveRunStatusDto>(JsonOpts, ct);
@@ -558,10 +568,12 @@ public sealed class ApiRunSource : IRunSource
     {
         try
         {
-            await http.PostAsync("api/runs/unload", null);
+            if (!IsLiveRunActive)
+                await http.PostAsync("api/runs/unload", null);
             var dto = await http.GetFromJsonAsync<LiveRunStatusDto>(StatusUrl(), JsonOpts);
             if (dto is not null && !IsViewingHistory)
             {
+                UpdateLiveShadow(dto);
                 if (IsActiveState(dto.State))
                 {
                     dismissedRunId = null;
@@ -617,9 +629,22 @@ public sealed class ApiRunSource : IRunSource
         return await http.GetFromJsonAsync<LogFacets>(url, JsonOpts, ct);
     }
 
-    public async Task<CallEndpointsResult?> QueryCallEndpointsAsync(int? entry, bool slowOnly, bool failedOnly, double? minMs, string? search, CancellationToken ct = default)
+    // Keep only the last overview and detail for a finished run.
+    // Live queries must still reach storage during the final refreshes after a stop.
+    private (string Url, CallEndpointsResult Result)? storedEndpoints;
+    private (string Url, CallEndpointDetailDto Result)? storedDetail;
+    private bool CanReuseCalls => Current.State == FakeRunState.Finished;
+
+    internal void ClearCallResults()
     {
-        if (string.IsNullOrEmpty(activeRunId)) return new CallEndpointsResult([], 0, 0, 0);
+        storedEndpoints = null;
+        storedDetail = null;
+    }
+
+    public async Task<CallEndpointsResult?> QueryCallEndpointsAsync(int? entry, bool slowOnly, bool failedOnly, double? minMs, string? search, CancellationToken ct = default, string? runId = null)
+    {
+        runId ??= activeRunId;
+        if (string.IsNullOrEmpty(runId)) return new CallEndpointsResult([], 0, 0, 0);
         var parts = new List<string>();
         if (entry is { } e) parts.Add($"entry={e}");
         if (slowOnly) parts.Add("slowOnly=true");
@@ -627,8 +652,17 @@ public sealed class ApiRunSource : IRunSource
         if (minMs is > 0) parts.Add($"minMs={minMs.Value.ToString(System.Globalization.CultureInfo.InvariantCulture)}");
         if (!string.IsNullOrWhiteSpace(search)) parts.Add($"search={Uri.EscapeDataString(search.Trim())}");
         var qs = parts.Count > 0 ? "?" + string.Join('&', parts) : "";
-        return await http.GetFromJsonAsync<CallEndpointsResult>($"api/runs/{Uri.EscapeDataString(activeRunId)}/calls/endpoints{qs}", JsonOpts, ct);
+        var url = $"api/runs/{Uri.EscapeDataString(runId)}/calls/endpoints{qs}";
+        ct.ThrowIfCancellationRequested();
+        var reuse = CanReuseCalls;
+        if (reuse && storedEndpoints is { } cached && cached.Url == url) return cached.Result;
+        var result = await http.GetFromJsonAsync<CallEndpointsResult>(url, JsonOpts, ct);
+        if (reuse && result is not null) storedEndpoints = (url, result);
+        return result;
     }
+
+    public Task<CallEndpointsResult?> GetCallEndpointsForRunAsync(string runId, CancellationToken ct = default) =>
+        http.GetFromJsonAsync<CallEndpointsResult>($"api/runs/{Uri.EscapeDataString(runId)}/calls/endpoints", JsonOpts, ct);
 
     public async Task<CallEndpointDetailDto?> QueryCallEndpointDetailAsync(
         string endpoint,
@@ -642,9 +676,10 @@ public sealed class ApiRunSource : IRunSource
         int offset,
         int limit,
         int maxPoints,
-        CancellationToken ct = default)
+        CancellationToken ct = default, string? runId = null)
     {
-        if (string.IsNullOrEmpty(activeRunId) || string.IsNullOrWhiteSpace(endpoint)) return null;
+        runId ??= activeRunId;
+        if (string.IsNullOrEmpty(runId) || string.IsNullOrWhiteSpace(endpoint)) return null;
         var parts = new List<string>
         {
             $"endpoint={Uri.EscapeDataString(endpoint)}",
@@ -659,7 +694,13 @@ public sealed class ApiRunSource : IRunSource
         if (fromSec is { } fs) parts.Add($"fromSec={fs.ToString(System.Globalization.CultureInfo.InvariantCulture)}");
         if (toSec is { } ts) parts.Add($"toSec={ts.ToString(System.Globalization.CultureInfo.InvariantCulture)}");
         if (!string.IsNullOrWhiteSpace(sort)) parts.Add($"sort={Uri.EscapeDataString(sort)}");
-        return await http.GetFromJsonAsync<CallEndpointDetailDto>($"api/runs/{Uri.EscapeDataString(activeRunId)}/calls/detail?{string.Join('&', parts)}", JsonOpts, ct);
+        var url = $"api/runs/{Uri.EscapeDataString(runId)}/calls/detail?{string.Join('&', parts)}";
+        ct.ThrowIfCancellationRequested();
+        var reuse = CanReuseCalls;
+        if (reuse && storedDetail is { } cached && cached.Url == url) return cached.Result;
+        var result = await http.GetFromJsonAsync<CallEndpointDetailDto>(url, JsonOpts, ct);
+        if (reuse && result is not null) storedDetail = (url, result);
+        return result;
     }
 
     /// <summary>"&amp;entry=1&amp;level..." parts of the server's log query for a filter.</summary>
@@ -733,13 +774,34 @@ public sealed class ApiRunSource : IRunSource
         catch { }
     }
 
+    private void UpdateLiveShadow(LiveRunStatusDto dto)
+    {
+        var active = IsActiveState(dto.State);
+        var paused = dto.State == "Paused";
+        var shutdownRunning = dto.ShutdownState == "Running";
+        var changed = IsLiveRunActive != active
+            || LivePaused != paused
+            || LiveShutdownRunning != shutdownRunning
+            || (active && Math.Abs(LiveElapsed - dto.ElapsedSeconds) >= 0.5);
+        IsLiveRunActive = active;
+        LiveRunId = active ? dto.RunId : null;
+        LiveElapsed = active ? dto.ElapsedSeconds : 0;
+        LivePaused = paused;
+        LiveShutdownRunning = shutdownRunning;
+        LiveTitle = active ? ResolveHistoryTitle(dto) : null;
+        if (changed && IsViewingHistory) Changed?.Invoke();
+    }
+
     private async Task CheckRemoteRunAsync(CancellationToken ct)
     {
-        var resp = await http.GetAsync(StatusUrl(), ct);
+        var url = IsViewingHistory ? "api/runs/current?afterSeq=2147483647&maxBees=1" : StatusUrl();
+        var resp = await http.GetAsync(url, ct);
         SetReachable(true);
         if (!resp.IsSuccessStatusCode) return;
         var dto = await resp.Content.ReadFromJsonAsync<LiveRunStatusDto>(JsonOpts, ct);
-        if (dto is null || IsViewingHistory) return;
+        if (dto is null) return;
+        UpdateLiveShadow(dto);
+        if (IsViewingHistory) return;
         var runChanged = !string.IsNullOrEmpty(dto.RunId)
             && !string.Equals(dto.RunId, activeRunId, StringComparison.Ordinal)
             && !string.Equals(dto.RunId, dismissedRunId, StringComparison.Ordinal);
@@ -798,9 +860,11 @@ public sealed class ApiRunSource : IRunSource
 
     private void ApplyStatus(LiveRunStatusDto dto)
     {
+        if (!IsViewingHistory) UpdateLiveShadow(dto);
         var count = dto.Plan.Scenarios.Count;
         if (!string.Equals(activeRunId, dto.RunId, StringComparison.Ordinal))
         {
+            ClearCallResults();
             activeRunId = dto.RunId;
             activeStartedUtc = dto.StartedUtc;
             activeStore = new RunStore(count);
@@ -922,7 +986,8 @@ public sealed class ApiRunSource : IRunSource
             dto.PreflightState is null ? null : new ProgramRun(dto.PreflightState, dto.PreflightScriptName ?? "preflight.cs", dto.PreflightError, dto.PreflightLogs ?? []),
             steps,
             viewMode,
-            title);
+            title,
+            dto.StartedUtc);
         Changed?.Invoke();
         if (dto.RunId.Length > 0 && dto.RuntimeVersion != runtimeVersion && !runtimeFetching) _ = FetchRuntimeAsync(dto.RunId, dto.RuntimeVersion, count);
     }

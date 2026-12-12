@@ -1,0 +1,175 @@
+@implements IDisposable
+@inject NavigationManager Nav
+@inject IRunSource Sim
+@inject PhoneState Phone
+
+@{
+    var address = Nav.ToBaseRelativePath(Nav.Uri);
+    var path = address.Split('?', '#')[0].Trim('/').ToLowerInvariant();
+    var run = Sim.Current;
+    var scenario = ScenarioLink.IndexOf(address);
+    var comparingCalls = path == "calls" && !string.IsNullOrEmpty(ComparisonRun);
+    var runPage = !comparingCalls && (scenario.HasValue || path is "overview" or "calls" or "logs" or "environment");
+    var started = run.StartedUtc?.ToLocalTime();
+    var current = path switch
+    {
+        "traces" => "Traces",
+        "compare" => "Compare",
+        "plans" => "Plans",
+        "settings" => "Settings",
+        "editor" or "scripts" => "Scripts",
+        "environments" => "Environments",
+        "experimental" => "Experimental",
+        "3d" => "3D Views",
+        "overview" => run.DisplayTitle,
+        "calls" => "Calls",
+        "logs" => "Logs",
+        "environment" => "Runtime data",
+        _ when scenario is { } i && i >= 0 && i < run.Labels.Count => run.Labels[i],
+        _ when scenario.HasValue => "Scenario",
+        _ => "Runs"
+    };
+}
+<nav class="breadcrumbs" aria-label="Breadcrumb">
+    @if (path == "3d")
+    {
+        <a href="experimental">Experimental</a>
+    }
+    else if (path == "overview" && run.IsIdlePlan)
+    {
+        <a href="plans">Plans</a>
+    }
+    else if (comparingCalls)
+    {
+        <a href="compare">Compare</a>
+    }
+    else if (path == "compare" || runPage)
+    {
+        <a href="">Runs</a>
+    }
+    @if (runPage && !run.IsIdlePlan)
+    {
+        <div class="run-crumb-wrap dd mode-dd">
+            <button type="button" class="run-identity run-switcher @ModeCss @(RunMenuOpen ? "open" : "")"
+                    @onclick="OnToggleRunMenu"
+                    aria-haspopup="menu" aria-expanded="@Aria.Bool(RunMenuOpen)"
+                    title="@run.DisplayTitle — click to switch run, data mode, or import a run">
+                <span class="run-crumb-tag">Run</span>
+                @if (started is { } time && time != default)
+                {
+                    <time datetime="@time.ToString("O")" title="@time.ToString("F")">@time.ToString(Phone.IsPhone ? "dd MMM · HH:mm" : "dd MMM yyyy · HH:mm:ss")</time>
+                }
+                else
+                {
+                    <strong>@run.DisplayTitle</strong>
+                }
+                <span class="caret" aria-hidden="true">▾</span>
+            </button>
+            @if (RunMenuOpen && RunMenu is not null)
+            {
+                @RunMenu
+            }
+        </div>
+        @if (scenario is { } scnIdx)
+        {
+            var scnTone = ScenarioTone(run, scnIdx);
+            <a class="crumb-overview" href="overview">Overview</a>
+            @if (run.Labels.Count > 1)
+            {
+                <div class="scn-crumb-wrap dd">
+                    <button type="button" class="scn-switcher @scnTone @(scenarioMenuOpen ? "open" : "")"
+                            @onclick="ToggleScenarioMenu"
+                            aria-haspopup="menu" aria-expanded="@Aria.Bool(scenarioMenuOpen)"
+                            aria-current="page"
+                            title="Scenario: @current (click to switch scenario)">
+                        <span class="scn-crumb-tag">Scenario</span>
+                        <strong>@current</strong>
+                        <span class="caret" aria-hidden="true">▾</span>
+                    </button>
+                    @if (scenarioMenuOpen)
+                    {
+                        <div class="dd-backdrop" @onclick="() => scenarioMenuOpen = false" role="presentation"></div>
+                        <div class="dd-menu scn-crumb-menu" role="menu" aria-label="Switch scenario">
+                            <div class="dd-lbl">Scenarios in this run</div>
+                            @for (var idx = 0; idx < run.Labels.Count; idx++)
+                            {
+                                var targetIdx = idx;
+                                var isCurrent = targetIdx == scnIdx;
+                                <button type="button" class="dd-item @(isCurrent ? "on" : "")" role="menuitemradio" aria-checked="@Aria.Bool(isCurrent)" @onclick="() => PickScenario(targetIdx)">
+                                    <span class="scn-dot @ScenarioTone(run, targetIdx)" aria-hidden="true"></span>
+                                    <span>@(isCurrent ? "✓ " : "")<b>@run.Labels[targetIdx]</b></span>
+                                </button>
+                            }
+                        </div>
+                    }
+                </div>
+            }
+            else
+            {
+                <span class="scn-switcher static @scnTone" aria-current="page" title="Scenario: @current">
+                    <span class="scn-crumb-tag">Scenario</span>
+                    <strong>@current</strong>
+                </span>
+            }
+        }
+        else if (path != "overview")
+        {
+            <span class="run-section" aria-current="page" title="@current">@current</span>
+        }
+    }
+    else
+    {
+        <span aria-current="page" title="@current">@current</span>
+    }
+</nav>
+
+@code {
+    [SupplyParameterFromQuery(Name = "run")] public string? ComparisonRun { get; set; }
+    [Parameter] public bool RunMenuOpen { get; set; }
+    [Parameter] public string ModeCss { get; set; } = "live";
+    [Parameter] public EventCallback OnToggleRunMenu { get; set; }
+    [Parameter] public RenderFragment? RunMenu { get; set; }
+
+    private bool scenarioMenuOpen;
+
+    private void ToggleScenarioMenu() => scenarioMenuOpen = !scenarioMenuOpen;
+
+    private void PickScenario(int index)
+    {
+        scenarioMenuOpen = false;
+        Nav.NavigateTo(ScenarioLink.Href(index, new ScenarioFilter()));
+    }
+
+    private static string ScenarioTone(RunSnapshot run, int index)
+    {
+        if (index < 0 || index >= run.Scenarios.Length) return "is-idle";
+        var inFlight = run.BeesInFlight is { } bif && index < bif.Length ? bif[index].Count : 0;
+        if ((run.Running && !run.Paused) || inFlight > 0) return "is-running";
+        var sc = run.Scenarios[index];
+        if (sc.Failed > 0) return "is-bad";
+        if (sc.SlowBees > 0) return "is-slow";
+        if (sc.Finished > 0) return "is-good";
+        return "is-idle";
+    }
+
+    protected override void OnInitialized()
+    {
+        Nav.LocationChanged += OnLocation;
+        Sim.Changed += Refresh;
+        Phone.Changed += Refresh;
+    }
+
+    private void OnLocation(object? sender, LocationChangedEventArgs e)
+    {
+        scenarioMenuOpen = false;
+        Refresh();
+    }
+    private void Refresh() => _ = InvokeAsync(StateHasChanged);
+
+    public void Dispose()
+    {
+        Nav.LocationChanged -= OnLocation;
+        Sim.Changed -= Refresh;
+        Phone.Changed -= Refresh;
+    }
+}

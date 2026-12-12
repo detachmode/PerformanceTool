@@ -599,7 +599,7 @@ public sealed class FakeRunSource : IRunSource
                 ? RunViewMode.FinishedRun
                 : RunViewMode.IdlePlan;
         var title = string.IsNullOrWhiteSpace(PresetName) ? "New Plan" : PresetName;
-        return new RunSnapshot(state, elapsed, runPlan, labels, views, store, running, runtime.Snapshot(), shutdown, preflight, steps, viewMode, title);
+        return new RunSnapshot(state, elapsed, runPlan, labels, views, store, running, runtime.Snapshot(), shutdown, preflight, steps, viewMode, title, runStartedUtc);
     }
 
     // ---------- the fake plan ----------

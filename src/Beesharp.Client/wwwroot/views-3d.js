@@ -1,10 +1,11 @@
+import { installControls } from './views-3d-controls.js';
 // Zero-dependency Canvas 2D isometric/perspective 3D renderer for Beesharp /3d views.
 // Ported from docs/demos/3d-views-prototype.html with ResizeObserver, pointer orbit, wheel zoom,
 // camera presets, lane isolation, hover tooltip, and click-to-select callback into Blazor.
 
 const CAM_PRESETS = {
   iso:   { yaw: -0.62, pitch: 0.56, zoom: 1.0 },
-  top:   { yaw: 0.0,   pitch: 1.54, zoom: 1.08 },
+  top:   { yaw: 0.0,   pitch: Math.PI / 2, zoom: 1.08 },
   front: { yaw: 0.0,   pitch: 0.08, zoom: 1.05 },
   side:  { yaw: -1.52, pitch: 0.14, zoom: 1.05 },
 };
@@ -129,6 +130,7 @@ export function mount(canvas, tooltip, dotnet) {
   let disposed = false;
 
   const cam = {
+    x: 0, y: 0, tx: 0, ty: 0,
     yaw: CAM_PRESETS.iso.yaw,
     pitch: CAM_PRESETS.iso.pitch,
     zoom: CAM_PRESETS.iso.zoom,
@@ -180,10 +182,10 @@ export function mount(canvas, tooltip, dotnet) {
 
     const fov = 44;
     const dist = 34;
-    const scale = (fov / Math.max(6, dist + z2)) * Math.min(width, height) * 0.025 * cam.zoom;
+    const scale = (fov / (cam.pitch === Math.PI / 2 ? dist : Math.max(6, dist + z2))) * Math.min(width * .86, height) * 0.025 * cam.zoom;
     return {
-      sx: width * 0.5 + x1 * scale,
-      sy: height * 0.54 - y2 * scale,
+      sx: width * 0.5 + cam.x + x1 * scale,
+      sy: height * 0.54 + cam.y - y2 * scale,
       depth: z2,
       scale,
     };
@@ -482,6 +484,11 @@ export function mount(canvas, tooltip, dotnet) {
   function inferYScale(scn) {
     if (!scn || !scn.cells || scn.cells.length === 0) return null;
     const kind = scn.kind;
+    if (kind === 'regression' || kind === 'load') {
+      const base = kind === 'load' ? .12 : .24;
+      const peak = kind === 'load' ? 100 : scn.scaleMax;
+      return { unit:'%', valAt: y => Math.max(0,y-base)*peak/6, yAt: v => base + v*6/peak };
+    }
 
     if (kind === 'swarm') {
       let best = null;
@@ -614,7 +621,7 @@ export function mount(canvas, tooltip, dotnet) {
       if (lastTickPt && Math.hypot(pt.sx - lastTickPt.sx, pt.sy - lastTickPt.sy) < 52) continue;
       lastTickPt = pt;
 
-      const label = yScale.unit === 'ms' ? formatTickMs(v) : formatTickCount(v);
+      const label = yScale.unit === 'ms' ? formatTickMs(v) : yScale.unit === '%' ? +v.toFixed(1)+'%' : formatTickCount(v);
       ctx.save();
       ctx.strokeStyle = 'rgba(255, 255, 255, 0.24)';
       ctx.lineWidth = 1;
@@ -924,7 +931,7 @@ export function mount(canvas, tooltip, dotnet) {
 
     const angledX = queueColumnHeadersFloor(scene.stepHeaders, numCols, xSpan, zSpan, zEdgeSign, true);
     queueLaneLabels(lanes, xSpan, zSpan, xEdgeSign, (_lane, _l, isIso) => (isIso ? '#ffffff' : '#f1efea'));
-    queueFloorAxisTitles('ENDPOINTS', 'SCENARIOS', xSpan, zSpan, xEdgeSign, zEdgeSign, angledX);
+    queueFloorAxisTitles('ENDPOINTS', scene.kind === 'regression' ? 'RUNS' : 'SCENARIOS', xSpan, zSpan, xEdgeSign, zEdgeSign, angledX);
 
     const padW = (xSpan / numCols) * 0.74;
     const padD = (zSpan / lanes.length) * 0.68;
@@ -975,7 +982,7 @@ export function mount(canvas, tooltip, dotnet) {
       const topY = 0.08 + cell.height;
       if (topY > maxTop) maxTop = topY;
 
-      if (cell.badgeText && !dim && !softDim) {
+      if (cell.badgeText && !dim && !softDim && (cell.badgeText !== 'Base' || isSel || isHov)) {
         const labelPt = project(x, topY + 0.36, z);
         if (isSel || isHov) {
           queuePillBadge(cell.badgeText, labelPt.sx, labelPt.sy, {
@@ -1010,7 +1017,7 @@ export function mount(canvas, tooltip, dotnet) {
     for (const item of queue) item.draw();
     hitTargets.sort((a, b) => a.depth - b.depth);
 
-    renderYAxis(xSpan, zSpan, maxTop, inferYScale(scene), 'LATENCY');
+    renderYAxis(xSpan, zSpan, maxTop, inferYScale(scene), scene.kind === 'regression' ? 'CHANGE' : 'LATENCY');
     flushLabels();
   }
 
@@ -1319,7 +1326,7 @@ export function mount(canvas, tooltip, dotnet) {
       return;
     }
 
-    if (scene.kind === 'calls') {
+    if (scene.kind === 'calls' || scene.kind === 'regression') {
       renderCallsMatrix();
       return;
     }
@@ -1341,14 +1348,14 @@ export function mount(canvas, tooltip, dotnet) {
       return '#b5b0a8';
     });
 
-    const zTitle = scene.kind === 'surface'
+    const zTitle = scene.kind === 'load' ? 'METRICS' : scene.kind === 'surface'
       ? 'LATENCY BAND'
       : scene.kind === 'history'
         ? 'RUNS'
         : scene.kind === 'errors'
           ? 'ERROR SIGNATURE'
           : 'LANES';
-    const yTitle = scene.kind === 'surface'
+    const yTitle = scene.kind === 'load' ? '% OF PEAK' : scene.kind === 'surface'
       ? 'BEES'
       : scene.kind === 'history'
         ? 'MAX DURATION'
@@ -1410,6 +1417,7 @@ export function mount(canvas, tooltip, dotnet) {
 
     let maxTop = 0;
     for (const cell of scene.cells) {
+      if (!controls.visible(cell.bucketIndex)) continue;
       const x = -xSpan / 2 + ((cell.bucketIndex + 0.5) / timeBuckets) * xSpan;
       const z = -zSpan / 2 + ((cell.laneIndex + 0.5) / lanes.length) * zSpan;
       const dim = isolatedLane !== null && isolatedLane !== cell.laneIndex;
@@ -1451,15 +1459,19 @@ export function mount(canvas, tooltip, dotnet) {
     const dy = cam.targetYaw - cam.yaw;
     const dp = cam.targetPitch - cam.pitch;
     const dz = cam.targetZoom - cam.zoom;
-    const easing = Math.abs(dy) > 0.0008 || Math.abs(dp) > 0.0008 || Math.abs(dz) > 0.0008;
+    const moving = Math.abs(cam.tx-cam.x) + Math.abs(cam.ty-cam.y) > .1;
+    const easing = moving || Math.abs(dy) > 0.0008 || Math.abs(dp) > 0.0008 || Math.abs(dz) > 0.0008;
     const swarmAnimating = isSwarmAnimating();
 
     if (easing) {
+      cam.x += (cam.tx-cam.x) * .16;
+      cam.y += (cam.ty-cam.y) * .16;
       cam.yaw += dy * 0.16;
       cam.pitch += dp * 0.16;
       cam.zoom += dz * 0.16;
       dirty = true;
-    } else if (cam.yaw !== cam.targetYaw || cam.pitch !== cam.targetPitch || cam.zoom !== cam.targetZoom) {
+    } else if (cam.x !== cam.tx || cam.y !== cam.ty || cam.yaw !== cam.targetYaw || cam.pitch !== cam.targetPitch || cam.zoom !== cam.targetZoom) {
+      cam.x = cam.tx; cam.y = cam.ty;
       cam.yaw = cam.targetYaw;
       cam.pitch = cam.targetPitch;
       cam.zoom = cam.targetZoom;
@@ -1487,12 +1499,6 @@ export function mount(canvas, tooltip, dotnet) {
   }
 
   // ---------- Pointer / Wheel Orbit & Pick ----------
-  let dragging = false;
-  let moved = false;
-  let lastX = 0;
-  let lastY = 0;
-  let notifiedCustom = false;
-
   function pick(mx, my) {
     for (const ht of hitTargets) {
       const b = ht.box;
@@ -1523,41 +1529,10 @@ export function mount(canvas, tooltip, dotnet) {
     tooltip.style.top = `${top}px`;
   }
 
-  function onPointerDown(e) {
-    if (e.button !== 0 && e.pointerType === 'mouse') return;
-    dragging = true;
-    moved = false;
-    notifiedCustom = false;
-    lastX = e.clientX;
-    lastY = e.clientY;
-    try { canvas.setPointerCapture(e.pointerId); } catch {}
-  }
-
-  function onPointerMove(e) {
+  function hover(e) {
     const rect = canvas.getBoundingClientRect();
     const mx = e.clientX - rect.left;
     const my = e.clientY - rect.top;
-
-    if (dragging) {
-      const dx = e.clientX - lastX;
-      const dy = e.clientY - lastY;
-      if (Math.abs(dx) > 2 || Math.abs(dy) > 2) moved = true;
-      lastX = e.clientX;
-      lastY = e.clientY;
-      if (moved) {
-        cam.targetYaw += dx * 0.008;
-        cam.targetPitch = Math.max(0.05, Math.min(1.54, cam.targetPitch + dy * 0.008));
-        hideTooltip();
-        dirty = true;
-        scheduleFrame();
-        if (!notifiedCustom && dotnet) {
-          notifiedCustom = true;
-          dotnet.invokeMethodAsync('OnCameraCustom').catch(() => {});
-        }
-      }
-      return;
-    }
-
     const hit = pick(mx, my);
     const prevKey = hovered ? `${hovered.laneIndex}:${hovered.bucketIndex}` : '';
     const nextKey = hit ? `${hit.laneIndex}:${hit.bucketIndex}` : '';
@@ -1573,72 +1548,62 @@ export function mount(canvas, tooltip, dotnet) {
     else hideTooltip();
   }
 
-  function onPointerUp(e) {
-    if (!dragging) return;
-    dragging = false;
-    try { canvas.releasePointerCapture(e.pointerId); } catch {}
-    if (!moved) {
-      const rect = canvas.getBoundingClientRect();
-      const hit = pick(e.clientX - rect.left, e.clientY - rect.top);
-      selected = hit ? { laneIndex: hit.laneIndex, bucketIndex: hit.bucketIndex } : null;
-      dirty = true;
-      scheduleFrame();
-      if (dotnet) {
-        dotnet.invokeMethodAsync('OnCellSelected', hit ? hit.laneIndex : null, hit ? hit.bucketIndex : null).catch(() => {});
-      }
-    }
+  function redraw() { dirty = true; scheduleFrame(); }
+  function notify(name,...args) {
+    if (!disposed && dotnet) dotnet.invokeMethodAsync(name,...args).catch(() => {});
   }
-
-  function onPointerLeave() {
-    if (hovered) {
-      hovered = null;
-      dirty = true;
-      scheduleFrame();
-    }
-    hideTooltip();
+  function select(hit) {
+    selected = hit ? {laneIndex:hit.laneIndex, bucketIndex:hit.bucketIndex} : null;
+    redraw();
+    notify('OnCellSelected',hit?.laneIndex ?? null,hit?.bucketIndex ?? null);
   }
-
-  function onPointerCancel() {
-    dragging = false;
-    hideTooltip();
+  const poses = new Map();
+  let active = 'iso';
+  function preset(name) {
+    const pose = CAM_PRESETS[name] || CAM_PRESETS.iso;
+    active = name;
+    canvas.parentElement.dataset.pose = name;
+    controls.reset();
+    cam.tx = cam.ty = 0;
+    cam.targetYaw = pose.yaw;
+    cam.targetPitch = pose.pitch;
+    cam.targetZoom = pose.zoom;
+    notify('OnPresetChanged',name);
+    redraw();
   }
-
-  function onWheel(e) {
-    e.preventDefault();
-    cam.targetZoom = Math.max(0.55, Math.min(2.1, cam.targetZoom * (e.deltaY > 0 ? 0.92 : 1.08)));
-    dirty = true;
-    scheduleFrame();
-  }
-
-  canvas.addEventListener('pointerdown', onPointerDown);
-  canvas.addEventListener('pointermove', onPointerMove);
-  canvas.addEventListener('pointerup', onPointerUp);
-  canvas.addEventListener('pointerleave', onPointerLeave);
-  canvas.addEventListener('pointercancel', onPointerCancel);
-  canvas.addEventListener('wheel', onWheel, { passive: false });
+  const controls = installControls(canvas, {
+    cam, pick, hover, redraw, preset, select, targets:()=>hitTargets, selection:()=>selected,
+    notify(name,...args) { if (name==='OnCameraCustom') { active=null; canvas.parentElement.dataset.pose=''; } notify(name,...args); },
+    clearHover(){hovered=null;hideTooltip();redraw();},
+  });
 
   return {
-    setScene(nextScene) {
+    setScene(nextScene,seconds,failures) {
+      if (scene?.kind !== nextScene.kind) {
+        if (scene) poses.set(scene.kind,{cam:{...cam},active});
+        const pose = poses.get(nextScene.kind);
+        if (pose) {
+          Object.assign(cam,pose.cam);
+          active = pose.active;
+          canvas.parentElement.dataset.pose = active || '';
+          controls.reset();
+          notify('OnPresetChanged',active);
+        } else preset('iso');
+        selected = hovered = null;
+      }
       scene = nextScene;
-      hovered = null;
-      hideTooltip();
-      dirty = true;
-      scheduleFrame();
+      controls.update(scene,seconds,failures);
+      redraw();
     },
-    setCamera(presetName) {
-      const p = CAM_PRESETS[presetName] || CAM_PRESETS.iso;
-      cam.targetYaw = p.yaw;
-      cam.targetPitch = p.pitch;
-      cam.targetZoom = p.zoom;
-      dirty = true;
-      scheduleFrame();
-    },
+    setCamera: preset,
     setIsolated(laneIdx) {
+      if (typeof laneIdx === 'number' && laneIdx !== isolatedLane) controls.frameLane(laneIdx);
       isolatedLane = typeof laneIdx === 'number' ? laneIdx : null;
       dirty = true;
       scheduleFrame();
     },
     setSelected(laneIdx, bucketIdx) {
+      if (typeof bucketIdx === 'number') controls.reveal(bucketIdx);
       selected = (typeof laneIdx === 'number' && typeof bucketIdx === 'number')
         ? { laneIndex: laneIdx, bucketIndex: bucketIdx }
         : null;
@@ -1655,12 +1620,7 @@ export function mount(canvas, tooltip, dotnet) {
       if (rafId) cancelAnimationFrame(rafId);
       if (ro) ro.disconnect();
       window.removeEventListener('resize', resize);
-      canvas.removeEventListener('pointerdown', onPointerDown);
-      canvas.removeEventListener('pointermove', onPointerMove);
-      canvas.removeEventListener('pointerup', onPointerUp);
-      canvas.removeEventListener('pointerleave', onPointerLeave);
-      canvas.removeEventListener('pointercancel', onPointerCancel);
-      canvas.removeEventListener('wheel', onWheel);
+      controls.dispose();
       hideTooltip();
     },
   };

@@ -357,11 +357,14 @@ export function attach(root, ref) {
       invoke('Pick', (bee.status === 3 ? 'r' : 'a') + bee.seq);
       return;
     }
-    detail = bar.members;
-    firstMember = Math.max(0, selected - bar.id - Math.floor(detailCapacity() / 2));
+    const members = bar.members;
+    if (document.documentElement.classList.contains('phone')) {
+      detail = members;
+      firstMember = Math.max(0, selected - bar.id - Math.floor(detailCapacity() / 2));
+    }
     invoke(
       'Group',
-      detail.map((b) => b.seq),
+      members.map((b) => b.seq),
     );
     request();
   }
@@ -893,7 +896,8 @@ export function attach(root, ref) {
       return;
     }
 
-    if (e.type === 'pointerup' && !g.moved && g.type === 'pan') choose(g.x);
+    const clickedBar = e.type === 'pointerup' && !g.moved && g.type === 'pan';
+    if (clickedBar) choose(g.x);
     if (e.type === 'pointerup' && g.moved && g.type === 'brush') {
       const left = at(Math.min(g.x, g.to)),
         right = at(Math.max(g.x, g.to));
@@ -903,6 +907,7 @@ export function attach(root, ref) {
     dragging = false;
     resume();
     commit();
+    if (clickedBar && e.pointerType !== 'touch' && !document.documentElement.classList.contains('phone')) inspect();
     request();
   }
   function navigate(d) {

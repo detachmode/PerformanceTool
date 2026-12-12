@@ -2,6 +2,13 @@
 
 All notable changes to Beesharp are documented here.
 
+## v0.3.4 — 2026-12-12
+
+### Workspace Navigation, Trace Explorer & UI Polish
+- **Workspace navigation & run history (brain 0083):** Reorganized navigation into a collapsible workspace sidebar (Runs, Traces, Compare, Experimental; Plans, Scripts, Environments) with breadcrumbs, run-scoped tabs, clickable full-row run history table, and multi-run comparison heatmap.
+- **Downstream trace explorer (brain 0086):** Added `/traces` waterfall view with speed-coloured spans (fast / slow / failed), ancestor slow/failed child indicators, Collapse/Expand all & per-span subtree controls, inline Focus branch + `← Back` navigation, dwell speech-bubble span popover, clipboard export (including `TraceId`, `ParentSpanId`, and inherited `beesharp.*` attributes), and live `Go to bee #` lookup.
+- **UI & mobile fixes:** Fixed offline banner offsets, left-anchored mobile drawer styling & hamburger toggle, inline Environments Escape handling, Compare quick-range deduplication & mobile heatmap sizing, and seeded `Local Jaeger` environment in the tracing Aspire AppHost.
+
 ## v0.3.3 — 2026-12-09
 
 ### Scenario Cards, Bee Search & Unfolded Bar Width

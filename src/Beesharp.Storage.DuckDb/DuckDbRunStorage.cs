@@ -862,7 +862,9 @@ public sealed partial class DuckDbRunStorage : IRunStorage
                        COALESCE((SELECT COUNT(*) FROM bees a WHERE a.run_id = r.run_id), 0) AS total_bees,
                        COALESCE((SELECT COUNT(*) FROM bees a WHERE a.run_id = r.run_id AND a.is_failed = TRUE), 0) AS failed_bees,
                        COALESCE((SELECT COUNT(*) FROM logs l WHERE l.run_id = r.run_id), 0) AS total_logs,
-                       COALESCE(r.trimmed_flags, 0) AS trimmed_flags
+                       COALESCE(r.trimmed_flags, 0) AS trimmed_flags,
+                       r.plan_json,
+                       (SELECT COUNT(*) FROM trace_fetches t WHERE t.run_id = r.run_id AND t.status = 'found' AND t.span_count > 0)
                 FROM runs r
                 ORDER BY r.started_utc DESC
                 LIMIT $1;
@@ -883,7 +885,9 @@ public sealed partial class DuckDbRunStorage : IRunStorage
                     Convert.ToInt32(reader.GetValue(7)),
                     Convert.ToInt64(reader.GetValue(8)),
                     reader.IsDBNull(5) ? null : reader.GetString(5),
-                    (RunTrimmedFlags)Convert.ToInt32(reader.GetValue(9))));
+                    (RunTrimmedFlags)Convert.ToInt32(reader.GetValue(9)),
+                    reader.IsDBNull(10) ? null : LoadPlan.SummarizeNameFromJson(reader.GetString(10)),
+                    Convert.ToInt32(reader.GetValue(11))));
             }
             return Task.FromResult<IReadOnlyList<StoredRunSummary>>(list);
         }

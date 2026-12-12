@@ -62,7 +62,11 @@ public sealed class RunStore
     public BeeDetail? Detail(int sequence) => details.GetValueOrDefault(sequence);
 
     /// <summary>Replaces a bee's detail once lazily fetched from server run storage (brain 0045).</summary>
-    public void ReplaceDetail(BeeDetail detail) => details[detail.Sequence] = detail;
+    public void ReplaceDetail(BeeDetail detail)
+    {
+        details[detail.Sequence] = detail;
+        callIndex = null;
+    }
 
     /// <summary>Cheap check whether the calls and log lines of a bee are still kept (false once evicted, or for an unknown bee).</summary>
     public bool HasDetail(int sequence) => details.ContainsKey(sequence);
@@ -85,6 +89,7 @@ public sealed class RunStore
         }
         outcomes[record.Sequence] = (byte)record.Outcome;
         ratios[record.Sequence] = record.RatioCode;
+        callIndex = null;
         details[record.Sequence] = detail;
         unindexed.Add(detail);
         var queues = detailQueues[record.Entry];
@@ -145,10 +150,14 @@ public sealed class RunStore
         return lines;
     }
 
+    private CallAnalytics.EndpointIndex? callIndex;
+    public bool HasCallIndex => callIndex is not null;
+    public CallAnalytics.EndpointIndex CallIndex => callIndex ??= new(AllKeptCalls());
+
     /// <summary>All non-skipped calls across the bees currently kept in detail storage, for client-side Fake-mode call analysis (brain 0060).</summary>
     public IReadOnlyList<CallFact> AllKeptCalls()
     {
-        var result = new List<CallFact>();
+        var result = new List<CallFact>(details.Values.Sum(d => d.Calls.Count));
         foreach (var d in details.Values)
         {
             var startedAt = startedAtBySeq.GetValueOrDefault(d.Sequence);

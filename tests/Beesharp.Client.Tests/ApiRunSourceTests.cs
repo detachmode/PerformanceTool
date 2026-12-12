@@ -413,6 +413,15 @@ public sealed class ApiRunSourceTests
         Assert.Single((await source.QueryCallEndpointsAsync(0, true, true, 100, "pay"))!.Endpoints);
         Assert.Single((await source.QueryCallEndpointDetailAsync("POST /pay", 0, "failed", 100, 2000, 0, 10, "slowest", 0, 20, 50))!.Calls);
 
+        var afterCalls = handler.Requests.Count;
+        Assert.Single((await source.QueryCallEndpointsAsync(0, true, true, 100, "pay"))!.Endpoints);
+        Assert.Single((await source.QueryCallEndpointDetailAsync("POST /pay", 0, "failed", 100, 2000, 0, 10, "slowest", 0, 20, 50))!.Calls);
+
+        Assert.Equal(afterCalls, handler.Requests.Count);
+        await source.QueryCallEndpointsAsync(0, true, true, 100, "other");
+        await source.QueryCallEndpointDetailAsync("POST /pay", 0, "failed", 100, 2000, 0, 10, "slowest", 0, 40, 50);
+        Assert.Equal(afterCalls + 2, handler.Requests.Count);
+
         source.ReturnToLive();
         Assert.False(source.IsViewingHistory);
 
