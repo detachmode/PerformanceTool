@@ -425,6 +425,7 @@ does not have it: services not instrumented, sampled out, or exporting elsewhere
 | Variable | Used by | Meaning |
 |---|---|---|
 | `BEESHARP_URL` | `runs` | Server URL when the target is a run ID, `latest` or `prev` and no `--url` is given. |
+| `Tracing__NetworkEvents` | `run` | Include [network events](tracing.md#http-network-milestones) on sampled HTTP call spans (default `true`). Set `false` to disable. |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | `run` | Export the bees' spans to this OTLP collector (off when unset). |
 | `OTEL_EXPORTER_OTLP_PROTOCOL` | `run` | `http/protobuf` (default, port 4318) or `grpc` (port 4317). |
 | `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` | `run` | Traces endpoint used exactly as written (instead of `OTEL_EXPORTER_OTLP_ENDPOINT` + `/v1/traces`). |

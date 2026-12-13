@@ -49,17 +49,26 @@ public sealed class RunViewModeTests
 
         // 3. Loading a preset restores its title and stays in IdlePlan
         var preset = sim.PresetNames.First(n => !string.Equals(n, "New Plan", StringComparison.Ordinal));
+        var presetPlan = sim.GetPresetPlan(preset);
+        Assert.NotNull(presetPlan);
+        Assert.True(presetPlan.Scenarios.Count > 0);
+        Assert.Null(sim.GetPresetPlan("Does not exist"));
         sim.LoadPreset(preset);
         Assert.Equal(RunViewMode.IdlePlan, sim.Current.ViewMode);
         Assert.Equal(preset, sim.Current.DisplayTitle);
 
-        // 4. Starting a run transitions to LiveRun (plan becomes read-only)
+        // 4. Starting a run transitions to LiveRun (plan becomes read-only); editing the draft mid-run keeps the live run's title frozen
         sim.Start();
         Assert.Equal(RunViewMode.LiveRun, sim.Current.ViewMode);
         Assert.True(sim.Current.IsLiveRun);
         Assert.True(sim.Current.IsPlanReadOnly);
         Assert.False(sim.Current.CanEditPlan);
         Assert.Equal(preset, sim.Current.DisplayTitle);
+        sim.MarkPlanEdited();
+        Assert.Equal("New Plan", sim.PresetName);
+        Assert.Equal(preset, sim.Current.DisplayTitle);
+        sim.LoadPreset(preset);
+        Assert.Equal(preset, sim.PresetName);
 
         // 5. Stopping transitions to FinishedRun (editable again); EditPlan returns to IdlePlan keeping the preset title
         sim.Stop();

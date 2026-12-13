@@ -27,6 +27,7 @@ public sealed class InMemoryRunStorage : IRunStorage
         public double ElapsedSeconds { get; set; }
         public string? Error { get; set; }
         public int FailedBees { get; set; }
+        public int SlowBees { get; set; }
         public string? RuntimeJson { get; set; }
         public StoredProgramRunDto? Preflight { get; set; }
         public StoredProgramRunDto? Shutdown { get; set; }
@@ -57,6 +58,7 @@ public sealed class InMemoryRunStorage : IRunStorage
             var isFailed = beeOutcome == 2;
             var isSlow = slowCalls > 0;
             if (isFailed) bucket.FailedBees++;
+            else if (isSlow) bucket.SlowBees++;
             var beeName = $"B{r.Sequence + 1}";
             bucket.Bees[r.Sequence] = new StoredBeeDetail(
                 runId, r.Sequence, r.Entry, r.StartedAtSeconds, r.ElapsedMs, r.StatusCode, r.Bytes, r.Error,
@@ -188,7 +190,8 @@ public sealed class InMemoryRunStorage : IRunStorage
                 r.RunId, r.StartedUtc, r.FinishedUtc, r.State, r.ElapsedSeconds,
                 r.Bees.Count, r.FailedBees, r.Logs.Count, r.Error,
                 PlanName: LoadPlan.SummarizeName(r.Plan),
-                StoredTraceCount: r.Traces.Values.Count(t => t.Fetch.Status == TraceFetchStatus.Found && t.Fetch.SpanCount > 0))).ToList();
+                StoredTraceCount: r.Traces.Values.Count(t => t.Fetch.Status == TraceFetchStatus.Found && t.Fetch.SpanCount > 0),
+                SlowBees: r.SlowBees)).ToList();
             return Task.FromResult<IReadOnlyList<StoredRunSummary>>(result);
         }
     }

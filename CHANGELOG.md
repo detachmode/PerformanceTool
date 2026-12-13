@@ -2,6 +2,16 @@
 
 All notable changes to Beesharp are documented here.
 
+## v0.3.5 — 2026-12-13
+
+### DuckDB retention, network tracing and workspace updates
+- The Plans page shows scenario counts, rates, durations and draft or running status. Configure a draft at `/plans/edit` while a run is active without changing the running test.
+- Run pickers and comparisons show fast, slow and failed bees in compact bars. Workspace actions use consistent button colours and highlight the active row.
+- Trace details now anchor to the hovered span bar.
+- The tracing example adds presets and sample environments and selects Local Jaeger by default.
+- Sampled HTTP call spans now include DNS, TCP, TLS, connection pool and HTTP milestones by default when tracing is enabled. Set `Tracing__NetworkEvents=false` in the host or CLI to [disable network events](docs/tracing.md#http-network-milestones). Slow-call timing is unchanged.
+- DuckDB retention rechecks usage after a checkpoint and commits each cleanup stage per run atomically. Existing databases drop Beesharp’s secondary indexes on startup to avoid ART maintenance during bulk deletes.
+
 ## v0.3.4 — 2026-12-12
 
 ### Workspace Navigation, Trace Explorer & UI Polish

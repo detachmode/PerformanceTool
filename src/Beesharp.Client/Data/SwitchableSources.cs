@@ -61,6 +61,7 @@ public sealed class SwitchableRunSource : IRunSource
     public LoadPlan Plan => Active.Plan;
     public string PresetName => Active.PresetName;
     public IReadOnlyList<string> PresetNames => Active.PresetNames;
+    public LoadPlan? GetPresetPlan(string name) => Active.GetPresetPlan(name);
     public bool HasUnsavedChanges => Active.HasUnsavedChanges;
     public bool IsEntryChanged(ScenarioRunConfig entry) => Active.IsEntryChanged(entry);
     public void AddEntry(IScenario scenario) => Active.AddEntry(scenario);

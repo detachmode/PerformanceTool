@@ -60,11 +60,24 @@ else
                         {
                             var runId = option.RunId;
                             var isChecked = selectedIds.Contains(runId);
+                            var slowCount = Math.Max(0, Math.Min(option.SlowBees, option.TotalBees - option.FailedBees));
+                            var fastCount = Math.Max(0, option.TotalBees - option.FailedBees - slowCount);
+                            var fastPct = option.TotalBees > 0 ? fastCount * 100.0 / option.TotalBees : 0.0;
+                            var slowPct = option.TotalBees > 0 ? slowCount * 100.0 / option.TotalBees : 0.0;
+                            var failPct = option.TotalBees > 0 ? option.FailedBees * 100.0 / option.TotalBees : 0.0;
                             <label class="cmp-run-opt @(isChecked ? "on" : "")">
                                 <input type="checkbox" checked="@isChecked" @onchange="() => ToggleRunAsync(runId)" />
                                 <span class="cmp-run-opt-main">
                                     <b>@option.StartedUtc.ToLocalTime().ToString("dd MMM yyyy · HH:mm:ss")</b>
-                                    <small class="muted mono">@PlanLabel(option) · @Format.Time(option.ElapsedSeconds) · @Format.Num(option.TotalBees) bees@(option.FailedBees > 0 ? $" · {option.FailedBees} failed" : "")</small>
+                                    <small class="muted mono">@PlanLabel(option) · @Format.Time(option.ElapsedSeconds) · @Format.Num(option.TotalBees) bees@(option.FailedBees > 0 ? $" · {option.FailedBees} failed" : "")@(slowCount > 0 ? $" · {slowCount} slow" : "")</small>
+                                    @if (option.TotalBees > 0)
+                                    {
+                                        <span class="sc-hbar dd-run-hbar" aria-hidden="true">
+                                            @if (fastPct > 0) { <i class="good" style="width:@(fastPct.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture))%"></i> }
+                                            @if (slowPct > 0) { <i class="warn" style="width:@(slowPct.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture))%"></i> }
+                                            @if (failPct > 0) { <i class="bad" style="width:@(failPct.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture))%"></i> }
+                                        </span>
+                                    }
                                 </span>
                             </label>
                         }

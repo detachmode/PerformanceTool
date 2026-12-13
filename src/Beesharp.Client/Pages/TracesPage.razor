@@ -188,7 +188,7 @@
                                 }
                             </span>
                         </div>
-                        <span class="tx-track"><i class="@childAlertCss" style="@Bar(s)" title="@childAlertTip"></i></span>
+                        <span class="tx-track"><i data-span-bar="@s.SpanId" class="@childAlertCss" style="@Bar(s)" title="@childAlertTip"></i></span>
                         <span>@Ms(s.DurationMs)</span>
                     </div>
                 }
@@ -196,7 +196,8 @@
         @if (hovered is { } h)
         {
             var attrCount = h.Attributes?.Count ?? 0;
-            var placeAbove = hoverY >= viewportH * 0.52;
+            var anchorY = popHasBar ? (popBarTop + popBarBottom) / 2.0 : hoverY;
+            var placeAbove = anchorY >= viewportH * 0.52;
             <div class="tx-popover @(placeAbove ? "above" : "below")" style="@PopoverStyle(placeAbove)" role="tooltip">
                 <div class="tx-pop-body">
                     <div class="tx-pop-head">
@@ -263,7 +264,8 @@
     private List<TraceFetchDto> stored = [];
     private TraceViewDto? trace;
     private TraceSpanViewDto? selected, hovered, pendingHover;
-    private double hoverX, hoverY, viewportW = 1280, viewportH = 820;
+    private double hoverX, hoverY, popAnchorX, popBarTop, popBarBottom, viewportW = 1280, viewportH = 820;
+    private bool popHasBar;
     private CancellationTokenSource? hoverDelayCts;
     private List<TraceSpanViewDto> rows = [];
     private TraceTree tree = new([]);
@@ -420,16 +422,35 @@
         {
             await Task.Delay(550, ct);
             if (ct.IsCancellationRequested || pendingHover != s) return;
+            popHasBar = false;
             try
             {
-                var vp = await JS.InvokeAsync<double[]>("beesharpPhone.vp", ct);
-                if (vp is { Length: >= 2 } && vp[0] > 0 && vp[1] > 0)
+                var safeId = s.SpanId.Replace("\\", "\\\\").Replace("\"", "\\\"");
+                var rect = await JS.InvokeAsync<double[]?>("beesharpPhone.rect", ct, $"[data-span-bar=\"{safeId}\"]");
+                if (rect is { Length: >= 6 } && rect[0] > 0 && rect[1] > 0 && rect[4] > rect[2])
                 {
-                    viewportW = vp[0];
-                    viewportH = vp[1];
+                    viewportW = rect[0];
+                    viewportH = rect[1];
+                    popAnchorX = (rect[2] + rect[4]) / 2.0;
+                    popBarTop = rect[3];
+                    popBarBottom = rect[5];
+                    popHasBar = true;
                 }
             }
             catch { }
+            if (!popHasBar)
+            {
+                try
+                {
+                    var vp = await JS.InvokeAsync<double[]>("beesharpPhone.vp", ct);
+                    if (vp is { Length: >= 2 } && vp[0] > 0 && vp[1] > 0)
+                    {
+                        viewportW = vp[0];
+                        viewportH = vp[1];
+                    }
+                }
+                catch { }
+            }
             if (ct.IsCancellationRequested || pendingHover != s) return;
             hovered = s;
             await InvokeAsync(StateHasChanged);
@@ -457,15 +478,18 @@
     private string PopoverStyle(bool placeAbove)
     {
         var popW = Math.Min(352, Math.Max(220, viewportW - 24));
-        var left = Math.Clamp(hoverX - 48, 12, Math.Max(12, viewportW - popW - 12));
-        var arrowX = Math.Clamp(hoverX - left, 18, popW - 18);
+        var anchorX = popHasBar ? popAnchorX : hoverX;
+        var left = Math.Clamp(anchorX - popW / 2.0, 12, Math.Max(12, viewportW - popW - 12));
+        var arrowX = Math.Clamp(anchorX - left, 18, popW - 18);
         if (placeAbove)
         {
-            var bottom = Math.Max(12, viewportH - hoverY + 26);
-            var maxH = Math.Max(120, Math.Min(360, hoverY - 38));
+            var topEdge = popHasBar ? popBarTop : hoverY - 12;
+            var bottom = Math.Max(12, viewportH - topEdge + 12);
+            var maxH = Math.Max(120, Math.Min(360, topEdge - 24));
             return FormattableString.Invariant($"left:{left:0}px;bottom:{bottom:0}px;max-height:{maxH:0}px;--arrow-x:{arrowX:0}px");
         }
-        var top = Math.Max(12, hoverY + 26);
+        var bottomEdge = popHasBar ? popBarBottom : hoverY + 12;
+        var top = Math.Max(12, bottomEdge + 12);
         var maxHBelow = Math.Max(120, Math.Min(360, viewportH - top - 12));
         return FormattableString.Invariant($"left:{left:0}px;top:{top:0}px;max-height:{maxHBelow:0}px;--arrow-x:{arrowX:0}px");
     }

@@ -1,3 +1,8 @@
+using System.Net.Security;
+using System.Net.Sockets;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
+using System.Text;
 using System.Diagnostics;
 using System.Net;
 using Beesharp.Services;
@@ -69,6 +74,70 @@ public class TracingExportTests
     }
 
     private static async Task<string> PlayActorAsync() => (await PlayActorDetailedAsync()).TraceId;
+
+    [Theory]
+    [InlineData(null, true)]
+    [InlineData("true", true)]
+    [InlineData("false", false)]
+    public async Task Network_events_follow_the_call_that_opens_the_connection(string? setting, bool enabled)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        var ct = timeout.Token;
+        using var key = RSA.Create(2048);
+        var request = new CertificateRequest("CN=localhost", key, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+        using var certificate = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-1), DateTimeOffset.UtcNow.AddHours(1));
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        async Task ServeAsync()
+        {
+            using var socket = await listener.AcceptTcpClientAsync(ct);
+            using var tls = new SslStream(socket.GetStream());
+            await tls.AuthenticateAsServerAsync(new SslServerAuthenticationOptions { ServerCertificate = certificate }, ct);
+            using var reader = new StreamReader(tls);
+            for (var i = 0; i < 2; i++)
+            {
+                while (await reader.ReadLineAsync(ct) is { Length: > 0 }) { }
+                await tls.WriteAsync(Encoding.ASCII.GetBytes("HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n"), ct);
+            }
+        }
+
+        var server = ServeAsync();
+        var exported = new List<Activity>();
+        var settings = TracingSettings.FromConfiguration(setting is null ? Config() : Config(("Tracing:NetworkEvents", setting)));
+        using var provider = TracingRegistration.BuildBeesharpTracerProvider(settings, b => b.AddInMemoryExporter(exported));
+        using var trace = ActorTrace.Start(new ActorTraceInfo("Checkout", "run-1", "test", 1, 1, new TwoStepScenario().Steps))!;
+        using var http = new HttpClient(new RecordingHttpHandler(new SocketsHttpHandler
+        {
+            UseProxy = false,
+            SslOptions = new() { RemoteCertificateValidationCallback = (_, cert, _, _) => certificate.Equals(cert) }
+        }));
+        var calls = new List<RecordedCall>();
+        var ctx = new ScenarioContext(http, callSink: calls.Add, trace: trace);
+        using (ctx.Activate())
+        {
+            for (var i = 0; i < 2; i++)
+            {
+                using var response = await http.GetAsync($"https://{listener.LocalEndpoint}/{i}", ct);
+                response.EnsureSuccessStatusCode();
+            }
+        }
+        await server;
+        Assert.Equal(2, calls.Count);
+        string[] Events(int i) => exported.Single(a => a.SpanId.ToHexString() == calls[i].SpanId).Events.Select(e => e.Name).ToArray();
+        if (!enabled)
+        {
+            Assert.Empty(Events(0));
+            Assert.Empty(Events(1));
+            return;
+        }
+        foreach (var name in new[] { "ConnectStart", "ConnectStop", "HandshakeStart", "HandshakeStop", "ConnectionEstablished" })
+        {
+            Assert.Contains(name, Events(0));
+            Assert.DoesNotContain(name, Events(1));
+        }
+        Assert.Contains("RequestHeadersStart", Events(1));
+        Assert.Contains("ResponseHeadersStop", Events(1));
+    }
 
     [Fact]
     public void Export_is_off_by_default_nothing_is_registered()

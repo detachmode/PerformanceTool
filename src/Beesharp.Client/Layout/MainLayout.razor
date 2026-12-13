@@ -202,9 +202,22 @@
                     {
                         var item = r;
                         var isCurrent = string.Equals(item.RunId, ApiRun.CurrentRunId, StringComparison.Ordinal);
+                        var slowCount = Math.Max(0, Math.Min(item.SlowBees, item.TotalBees - item.FailedBees));
+                        var fastCount = Math.Max(0, item.TotalBees - item.FailedBees - slowCount);
+                        var fastPct = item.TotalBees > 0 ? fastCount * 100.0 / item.TotalBees : 0.0;
+                        var slowPct = item.TotalBees > 0 ? slowCount * 100.0 / item.TotalBees : 0.0;
+                        var failPct = item.TotalBees > 0 ? item.FailedBees * 100.0 / item.TotalBees : 0.0;
                         <button type="button" class="dd-item run-item @(isCurrent ? "on" : "")" role="menuitemradio" aria-checked="@Aria.Bool(isCurrent)" @onclick="() => PickRunAsync(item.RunId)" title="@item.RunId">
                             <span class="run-line">@(isCurrent ? "✓ " : "")<b>@item.StartedUtc.ToLocalTime().ToString("dd MMM HH:mm:ss")</b> <span class="muted">(@item.ElapsedSeconds.ToString("0.#")s)</span></span>
-                            <span class="muted run-sub">@Format.Num(item.TotalBees) bees · @(item.FailedBees > 0 ? $"{item.FailedBees} failed · " : "")@Format.Num((int)Math.Min(int.MaxValue, item.TotalLogs)) logs</span>
+                            <span class="muted run-sub">@Format.Num(item.TotalBees) bees · @(item.FailedBees > 0 ? $"{item.FailedBees} failed · " : "")@(slowCount > 0 ? $"{slowCount} slow · " : "")@Format.Num((int)Math.Min(int.MaxValue, item.TotalLogs)) logs</span>
+                            @if (item.TotalBees > 0)
+                            {
+                                <span class="sc-hbar dd-run-hbar" aria-hidden="true">
+                                    @if (fastPct > 0) { <i class="good" style="width:@(fastPct.ToString("0.##", CultureInfo.InvariantCulture))%"></i> }
+                                    @if (slowPct > 0) { <i class="warn" style="width:@(slowPct.ToString("0.##", CultureInfo.InvariantCulture))%"></i> }
+                                    @if (failPct > 0) { <i class="bad" style="width:@(failPct.ToString("0.##", CultureInfo.InvariantCulture))%"></i> }
+                                </span>
+                            }
                         </button>
                     }
                 }

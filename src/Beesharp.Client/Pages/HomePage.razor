@@ -44,6 +44,7 @@
         var q = historyQuery.Trim();
         filteredRuns = filteredRuns
             .Where(r => r.RunId.Contains(q, StringComparison.OrdinalIgnoreCase)
+                     || (!string.IsNullOrWhiteSpace(r.PlanName) && r.PlanName.Contains(q, StringComparison.OrdinalIgnoreCase))
                      || r.State.Contains(q, StringComparison.OrdinalIgnoreCase)
                      || FormatLocalDate(r.StartedUtc).Contains(q, StringComparison.OrdinalIgnoreCase))
             .ToList();
@@ -68,16 +69,15 @@
         <div class="home-hero-actions">
             @if (!plans)
             {
-                <a class="btn primary" href="plans">＋ New run</a>
-            }
-            else if (isRunning)
-            {
-                <button type="button" class="btn secondary" @onclick="OpenOverview">Watch live run</button>
+                <a class="btn primary home-new-run" href="plans">＋ New run</a>
             }
             else
             {
-                <EnvironmentPicker />
-                <button type="button" class="btn primary" @onclick="CreateNewPlan">
+                @if (isRunning)
+                {
+                    <button type="button" class="btn secondary" @onclick="OpenOverview">Watch live run</button>
+                }
+                <button type="button" class="btn secondary" @onclick="CreateNewPlan">
                     <svg class="yt-ico xs" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
                     <span>New plan</span>
                 </button>
@@ -90,9 +90,98 @@
     {
         <RunComparison Runs="history" Loading="loadingRuns" OnOpen="target => OpenRunAsync(target.RunId, target.Endpoint)" Locked="false" />
     }
-    else if (plans && isRunning)
+    else if (plans)
     {
-        <p class="muted">Plan changes are available when the active run finishes.</p>
+        var currentName = string.IsNullOrWhiteSpace(Sim.PresetName) ? "New Plan" : Sim.PresetName;
+        var runningTitle = isRunning ? s.DisplayTitle : null;
+        var matchesPreset = Sim.PresetNames.Any(n => string.Equals(n, currentName, StringComparison.OrdinalIgnoreCase));
+        var showDraft = !matchesPreset && (plan.Scenarios.Count > 0 || Sim.PresetNames.Count == 0);
+        @if (isRunning)
+        {
+            <div class="plans-locked-banner" role="status">
+                <span class="home-kicker is-live"><i aria-hidden="true"></i>@(s.Paused ? "Run paused" : "Run active")</span>
+                <span>You can create and edit plans while the run is in progress. Starting another run unlocks once it finishes.</span>
+            </div>
+        }
+        <section class="home-presets" aria-label="Plans">
+            <ul class="home-preset-list">
+                @if (showDraft)
+                {
+                    var isRunningRow = runningTitle is not null && string.Equals(currentName, runningTitle, StringComparison.OrdinalIgnoreCase);
+                    <li class="home-preset-row @(isRunningRow ? "is-active" : "")">
+                        <div class="home-preset-info">
+                            <div class="home-preset-title-row">
+                                <span class="home-preset-name">@currentName</span>
+                                <span class="home-badge is-modified">Draft</span>
+                                @if (isRunningRow)
+                                {
+                                    <span class="home-badge is-live">@(s.Paused ? "Paused" : "Running")</span>
+                                }
+                            </div>
+                            <div class="home-preset-meta mono">
+                                <span>@plan.Scenarios.Count @(plan.Scenarios.Count == 1 ? "scenario" : "scenarios")</span>
+                                <span class="home-dot" aria-hidden="true">·</span>
+                                <span>@Format.Rate(totalPlanRate) bees/min</span>
+                                <span class="home-dot" aria-hidden="true">·</span>
+                                <span>@Format.Time(plan.DurationSeconds)</span>
+                            </div>
+                        </div>
+                        <div class="home-preset-actions">
+                            <button type="button" class="btn secondary small configure-plan" @onclick="OpenCurrentPlan">Configure</button>
+                            @if (plan.Scenarios.Count > 0)
+                            {
+                                <button type="button" class="btn run small" disabled="@isRunning"
+                                        title="@(isRunning ? "Wait for the active run to finish" : "Run this draft")"
+                                        @onclick="() => OpenRunDialog(currentName, isPreset: false, isCurrentPlan: true, plan)">
+                                    <svg class="yt-ico xs" viewBox="0 0 24 24" aria-hidden="true"><polygon points="6 4 20 12 6 20 6 4" fill="currentColor" stroke="none" /></svg>
+                                    <span>Run</span>
+                                </button>
+                            }
+                        </div>
+                    </li>
+                }
+                @foreach (var pName in Sim.PresetNames)
+                {
+                    var name = pName;
+                    var isRunningRow = runningTitle is not null && string.Equals(name, runningTitle, StringComparison.OrdinalIgnoreCase);
+                    var rowPlan = Sim.GetPresetPlan(name);
+                    var rowRate = rowPlan?.Scenarios.Sum(x => x.EffectiveRatePerMinute()) ?? 0;
+                    <li class="home-preset-row @(isRunningRow ? "is-active" : "")">
+                        <div class="home-preset-info">
+                            <div class="home-preset-title-row">
+                                <span class="home-preset-name">@name</span>
+                                @if (isRunningRow)
+                                {
+                                    <span class="home-badge is-live">@(s.Paused ? "Paused" : "Running")</span>
+                                }
+                            </div>
+                            @if (rowPlan is not null)
+                            {
+                                <div class="home-preset-meta mono">
+                                    <span>@rowPlan.Scenarios.Count @(rowPlan.Scenarios.Count == 1 ? "scenario" : "scenarios")</span>
+                                    <span class="home-dot" aria-hidden="true">·</span>
+                                    <span>@Format.Rate(rowRate) bees/min</span>
+                                    <span class="home-dot" aria-hidden="true">·</span>
+                                    <span>@Format.Time(rowPlan.DurationSeconds)</span>
+                                </div>
+                            }
+                        </div>
+                        <div class="home-preset-actions">
+                            <button type="button" class="btn secondary small configure-plan" @onclick="() => ConfigurePreset(name)">Configure</button>
+                            @if (rowPlan is { Scenarios.Count: > 0 })
+                            {
+                                <button type="button" class="btn run small" disabled="@isRunning"
+                                        title="@(isRunning ? "Wait for the active run to finish" : "Run this plan")"
+                                        @onclick="() => OpenRunDialog(name, isPreset: true, isCurrentPlan: false, rowPlan)">
+                                    <svg class="yt-ico xs" viewBox="0 0 24 24" aria-hidden="true"><polygon points="6 4 20 12 6 20 6 4" fill="currentColor" stroke="none" /></svg>
+                                    <span>Run</span>
+                                </button>
+                            }
+                        </div>
+                    </li>
+                }
+            </ul>
+        </section>
     }
     else
     {
@@ -118,12 +207,9 @@
                         <div class="@(liveSlow > 0 ? "slow" : "")"><b>@Format.Num(liveSlow)</b><span>slow</span></div>
                         <div><b>@plan.Scenarios.Count</b><span>scenarios</span></div>
                     </div>
-                    <div class="home-card-foot">
-                        <span class="home-link">Inspect live run →</span>
-                    </div>
                 </article>
             }
-            else if (plans || (latestCompleted is null && (!isFake || s.IsIdlePlan)))
+            else if (latestCompleted is null && (!isFake || s.IsIdlePlan))
             {
                 <article class="home-card current-plan">
                     <span class="home-kicker">Current plan</span>
@@ -137,7 +223,7 @@
                         <button type="button" class="btn secondary small configure-plan" @onclick="OpenCurrentPlan">Configure plan</button>
                         @if (plan.Scenarios.Count > 0)
                         {
-                            <button type="button" class="btn primary small" @onclick="StartAndWatch">
+                            <button type="button" class="btn run small" @onclick="StartAndWatch">
                                 <svg class="yt-ico xs" viewBox="0 0 24 24" aria-hidden="true"><polygon points="6 4 20 12 6 20 6 4" fill="currentColor" stroke="none" /></svg>
                                 <span>Start run</span>
                             </button>
@@ -148,23 +234,43 @@
 
             else if (latestCompleted is { } last)
             {
-                var okPct = last.TotalBees > 0 ? (last.TotalBees - last.FailedBees) * 100.0 / last.TotalBees : 100.0;
+                var slowCount = Math.Max(0, Math.Min(last.SlowBees, last.TotalBees - last.FailedBees));
+                var fastCount = Math.Max(0, last.TotalBees - last.FailedBees - slowCount);
+                var fastPct = last.TotalBees > 0 ? fastCount * 100.0 / last.TotalBees : 100.0;
+                var slowPct = last.TotalBees > 0 ? slowCount * 100.0 / last.TotalBees : 0.0;
+                var failPct = last.TotalBees > 0 ? last.FailedBees * 100.0 / last.TotalBees : 0.0;
                 var hasIssues = last.FailedBees > 0 || !string.IsNullOrEmpty(last.Error);
+                var (tone, headlinePct, headlineLabel) = last.FailedBees > 0
+                    ? ("bad", failPct, "failed")
+                    : !string.IsNullOrEmpty(last.Error)
+                        ? ("bad", 100.0, "error")
+                        : slowCount > 0
+                            ? ("slow", slowPct, "slow")
+                            : ("good", fastPct, "fast");
                 <article class="home-card" role="button" tabindex="0" @onclick="() => OpenRunAsync(last.RunId)" @onkeydown="e => OnCardKeyAsync(e, () => OpenRunAsync(last.RunId))">
                     <div class="home-card-head">
                         <span class="home-kicker">Latest run</span>
                         <span class="home-badge @(hasIssues ? "is-bad" : "is-good")">@last.State</span>
                     </div>
-                    <div class="home-card-title mono">@FormatLocalDate(last.StartedUtc) <small class="home-ago">@FormatAgo(last.StartedUtc)</small></div>
-                    <p class="home-card-desc mono home-run-id">@last.RunId</p>
+                    <div class="home-card-title">@(string.IsNullOrWhiteSpace(last.PlanName) ? "Unnamed run" : last.PlanName)</div>
+                    <p class="home-card-desc mono home-run-id">@FormatLocalDate(last.StartedUtc) · @FormatAgo(last.StartedUtc)</p>
+                    @if (last.TotalBees > 0)
+                    {
+                        <div class="sc-hbar" aria-hidden="true">
+                            @if (fastPct > 0) { <i class="good" style="width:@(fastPct.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture))%"></i> }
+                            @if (slowPct > 0) { <i class="warn" style="width:@(slowPct.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture))%"></i> }
+                            @if (failPct > 0) { <i class="bad" style="width:@(failPct.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture))%"></i> }
+                        </div>
+                    }
                     <div class="home-kpi-row mono">
-                        <div class="@(hasIssues ? "bad" : "good")"><b>@okPct.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture)%</b><span>ok</span></div>
+                        <div class="@tone"><b>@(headlineLabel == "error" ? "Error" : $"{headlinePct.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture)}%")</b>@if (headlineLabel != "error") { <span>@headlineLabel</span> }</div>
                         <div><b>@Format.Num(last.TotalBees)</b><span>bees</span></div>
                         <div class="@(last.FailedBees > 0 ? "bad" : "")"><b>@Format.Num(last.FailedBees)</b><span>failed</span></div>
+                        @if (slowCount > 0)
+                        {
+                            <div class="slow"><b>@Format.Num(slowCount)</b><span>slow</span></div>
+                        }
                         <div><b>@Format.Time(last.ElapsedSeconds)</b><span>elapsed</span></div>
-                    </div>
-                    <div class="home-card-foot">
-                        <span class="home-link">Open run →</span>
                     </div>
                 </article>
             }
@@ -172,7 +278,16 @@
             {
                 var fakeFinished = s.Scenarios.Sum(x => x.Finished);
                 var fakeFailed = s.Scenarios.Sum(x => x.Failed);
-                var fakeOk = fakeFinished > 0 ? (fakeFinished - fakeFailed) * 100.0 / fakeFinished : 100.0;
+                var fakeSlow = Math.Max(0, Math.Min(s.Scenarios.Sum(x => x.SlowBees), fakeFinished - fakeFailed));
+                var fakeFast = Math.Max(0, fakeFinished - fakeFailed - fakeSlow);
+                var fakeFastPct = fakeFinished > 0 ? fakeFast * 100.0 / fakeFinished : 100.0;
+                var fakeSlowPct = fakeFinished > 0 ? fakeSlow * 100.0 / fakeFinished : 0.0;
+                var fakeFailPct = fakeFinished > 0 ? fakeFailed * 100.0 / fakeFinished : 0.0;
+                var (fakeTone, fakePct, fakeLabel) = fakeFailed > 0
+                    ? ("bad", fakeFailPct, "failed")
+                    : fakeSlow > 0
+                        ? ("slow", fakeSlowPct, "slow")
+                        : ("good", fakeFastPct, "fast");
                 <article class="home-card" role="button" tabindex="0" @onclick="OpenOverview" @onkeydown="e => OnCardKey(e, OpenOverview)">
                     <div class="home-card-head">
                         <span class="home-kicker">Latest simulated run</span>
@@ -180,34 +295,22 @@
                     </div>
                     <div class="home-card-title">@s.DisplayTitle</div>
                     <p class="home-card-desc">In-browser demo data. Switch to Live mode for persisted run history.</p>
+                    @if (fakeFinished > 0)
+                    {
+                        <div class="sc-hbar" aria-hidden="true">
+                            @if (fakeFastPct > 0) { <i class="good" style="width:@(fakeFastPct.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture))%"></i> }
+                            @if (fakeSlowPct > 0) { <i class="warn" style="width:@(fakeSlowPct.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture))%"></i> }
+                            @if (fakeFailPct > 0) { <i class="bad" style="width:@(fakeFailPct.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture))%"></i> }
+                        </div>
+                    }
                     <div class="home-kpi-row mono">
-                        <div class="@(fakeFailed > 0 ? "bad" : "good")"><b>@fakeOk.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture)%</b><span>ok</span></div>
+                        <div class="@fakeTone"><b>@fakePct.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture)%</b><span>@fakeLabel</span></div>
                         <div><b>@Format.Num(fakeFinished)</b><span>bees</span></div>
                         <div class="@(fakeFailed > 0 ? "bad" : "")"><b>@Format.Num(fakeFailed)</b><span>failed</span></div>
                         <div><b>@Format.Time(s.Elapsed)</b><span>elapsed</span></div>
                     </div>
-                    <div class="home-card-foot">
-                        <span class="home-link">Open overview →</span>
-                    </div>
                 </article>
             }
-        </section>
-    }
-
-    @if (plans && Sim.PresetNames.Count > 0)
-    {
-        <section class="home-presets" aria-label="Saved presets">
-            <span class="home-sec-label">Presets</span>
-            <div class="home-preset-pills">
-                @foreach (var pName in Sim.PresetNames)
-                {
-                    var name = pName;
-                    <button type="button" class="home-preset-pill @(string.Equals(name, Sim.PresetName, StringComparison.OrdinalIgnoreCase) ? "active" : "")"
-                            disabled="@isRunning" @onclick="() => OpenPreset(name)">
-                        @name
-                    </button>
-                }
-            </div>
         </section>
     }
 
@@ -264,7 +367,7 @@
                 <div class="run-table-wrap">
                     <table class="run-table">
                         <thead>
-                            <tr><th>Started</th><th>Status</th><th>Bees</th><th>Failed</th><th>Duration</th><th>Logs</th><th>Inspect</th></tr>
+                            <tr><th>Plan</th><th>Started</th><th>Status</th><th>Outcome</th><th>Bees</th><th>Failed</th><th>Duration</th><th>Logs</th></tr>
                         </thead>
                         <tbody>
                             @foreach (var run in filteredRuns)
@@ -272,6 +375,12 @@
                                 var locked = openingRunId is not null;
                                 var failed = run.FailedBees > 0 || !string.IsNullOrEmpty(run.Error);
                                 var statusCls = failed ? "bad" : string.Equals(run.State, "Stopped", StringComparison.OrdinalIgnoreCase) ? "warn" : "good";
+                                var planLabel = string.IsNullOrWhiteSpace(run.PlanName) ? "Unnamed run" : run.PlanName;
+                                var rowSlow = Math.Max(0, Math.Min(run.SlowBees, run.TotalBees - run.FailedBees));
+                                var rowFast = Math.Max(0, run.TotalBees - run.FailedBees - rowSlow);
+                                var rowFastPct = run.TotalBees > 0 ? rowFast * 100.0 / run.TotalBees : 0.0;
+                                var rowSlowPct = run.TotalBees > 0 ? rowSlow * 100.0 / run.TotalBees : 0.0;
+                                var rowFailPct = run.TotalBees > 0 ? run.FailedBees * 100.0 / run.TotalBees : 0.0;
                                 <tr @key="run.RunId"
                                     class="@(locked ? "is-locked" : "is-clickable")"
                                     title="@run.RunId"
@@ -280,16 +389,28 @@
                                     aria-disabled="@Aria.Bool(locked)"
                                     @onclick="() => OpenRunAsync(run.RunId)"
                                     @onkeydown="e => OnCardKeyAsync(e, () => OpenRunAsync(run.RunId))">
+                                    <td><strong class="run-plan-name">@planLabel</strong></td>
                                     <td><span class="run-date">@FormatLocalDate(run.StartedUtc)</span>
                                         <small>@FormatAgo(run.StartedUtc)</small></td>
                                     <td class="@statusCls">@run.State</td>
+                                    <td>
+                                        @if (run.TotalBees > 0)
+                                        {
+                                            <div class="sc-hbar run-hbar" title="@($"{rowFastPct:0.#}% fast · {rowSlowPct:0.#}% slow · {rowFailPct:0.#}% failed")" aria-hidden="true">
+                                                @if (rowFastPct > 0) { <i class="good" style="width:@(rowFastPct.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture))%"></i> }
+                                                @if (rowSlowPct > 0) { <i class="warn" style="width:@(rowSlowPct.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture))%"></i> }
+                                                @if (rowFailPct > 0) { <i class="bad" style="width:@(rowFailPct.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture))%"></i> }
+                                            </div>
+                                        }
+                                        else
+                                        {
+                                            <span class="muted">–</span>
+                                        }
+                                    </td>
                                     <td>@Format.Num(run.TotalBees)</td>
                                     <td class="@(failed ? "bad" : "")">@Format.Num(run.FailedBees)</td>
                                     <td>@Format.Time(run.ElapsedSeconds)</td>
                                     <td>@Format.Num(run.TotalLogs)</td>
-                                    <td>
-                                        <span class="run-open-link">Open run →</span>
-                                    </td>
                                 </tr>
                             }
                         </tbody>
@@ -298,16 +419,64 @@
             }
         </section>
     }
+    @if (runDialog is { } dlg)
+    {
+        var estBees = (long)Math.Round(dlg.RatePerMinute * (runDialogDuration / 60.0));
+        var estText = estBees >= 1000
+            ? (estBees / 1000.0).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture) + "k"
+            : estBees.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        <div class="overlay settings" tabindex="-1" @onclick="CloseRunDialog" @onkeydown='e => { if (e.Key == "Escape") CloseRunDialog(); }' role="presentation">
+            <div class="dialog run-launch-dialog" role="dialog" aria-modal="true" aria-labelledby="run-dlg-title" @onclick:stopPropagation="true">
+                <div class="dlg-head">
+                    <div class="run-dlg-heading">
+                        <h2 id="run-dlg-title">Run @dlg.Name</h2>
+                        <span class="home-preset-meta mono">@dlg.ScenarioCount @(dlg.ScenarioCount == 1 ? "scenario" : "scenarios") · @Format.Rate(dlg.RatePerMinute) bees/min · ~@estText bees</span>
+                    </div>
+                    <span class="spacer"></span>
+                    <button type="button" class="icon-btn" @onclick="CloseRunDialog" aria-label="Close">✕</button>
+                </div>
+                <div class="run-dlg-body">
+                    <div class="run-dlg-field">
+                        <label for="run-dlg-env">Environment</label>
+                        <select id="run-dlg-env" class="run-dlg-select" value="@(runDialogEnv ?? "")"
+                                @onchange='e => runDialogEnv = string.IsNullOrEmpty(e.Value?.ToString()) ? null : e.Value.ToString()'>
+                            <option value="">No environment</option>
+                            @foreach (var env in Envs.Environments)
+                            {
+                                <option value="@env.Name">@env.Name</option>
+                            }
+                        </select>
+                    </div>
+                    <div class="run-dlg-field">
+                        <label for="run-dlg-dur">Duration</label>
+                        <DurationSlider Id="run-dlg-dur" Seconds="runDialogDuration" SecondsChanged="v => runDialogDuration = v" />
+                    </div>
+                </div>
+                <div class="run-dlg-foot">
+                    <button type="button" class="btn tertiary" @onclick="CloseRunDialog">Cancel</button>
+                    <button type="button" class="btn run" @onclick="ConfirmRunDialog">
+                        <svg class="yt-ico xs" viewBox="0 0 24 24" aria-hidden="true"><polygon points="6 4 20 12 6 20 6 4" fill="currentColor" stroke="none" /></svg>
+                        <span>Start run</span>
+                    </button>
+                </div>
+            </div>
+        </div>
+    }
 </div>
 
 @code {
     [Parameter] public string View { get; set; } = "runs";
+
+    private sealed record RunDialogTarget(string Name, bool IsPreset, bool IsCurrentPlan, int ScenarioCount, double RatePerMinute);
 
     private List<StoredRunSummary> runs = [];
     private bool loadingRuns = true;
     private string historyFilter = "all";
     private string historyQuery = "";
     private string? openingRunId, openError;
+    private RunDialogTarget? runDialog;
+    private string? runDialogEnv;
+    private int runDialogDuration = 30;
     private bool disposed, wasRunning;
 
     protected override async Task OnInitializedAsync()
@@ -383,17 +552,14 @@
             if (Sim.Current.IsHistorical) ApiRun.ReturnToLive();
             if (!Sim.Current.IsIdlePlan) Sim.EditPlan();
         }
-        Nav.NavigateTo("overview", new NavigationOptions { HistoryEntryState = resultsId });
+        Nav.NavigateTo("plans/edit", new NavigationOptions { HistoryEntryState = resultsId });
     }
 
     private void CreateNewPlan()
     {
-        if (!Sim.IsRunning)
-        {
-            if (Sim.Current.IsHistorical) ApiRun.ReturnToLive();
-            Sim.ClearEntries();
-        }
-        Nav.NavigateTo("overview");
+        if (!Sim.IsRunning && Sim.Current.IsHistorical) ApiRun.ReturnToLive();
+        Sim.ClearEntries();
+        Nav.NavigateTo("plans/edit");
     }
 
     private void StartAndWatch()
@@ -403,14 +569,35 @@
         Nav.NavigateTo("overview");
     }
 
-
-    private void OpenPreset(string name)
+    private void ConfigurePreset(string name)
     {
-        if (!Sim.IsRunning)
-        {
-            if (Sim.Current.IsHistorical) ApiRun.ReturnToLive();
-            Sim.LoadPreset(name);
-        }
+        if (!Sim.IsRunning && Sim.Current.IsHistorical) ApiRun.ReturnToLive();
+        Sim.LoadPreset(name);
+        Nav.NavigateTo("plans/edit");
+    }
+
+    private void OpenRunDialog(string name, bool isPreset, bool isCurrentPlan, LoadPlan targetPlan)
+    {
+        if (Sim.IsRunning || targetPlan.Scenarios.Count == 0) return;
+        runDialog = new(name, isPreset, isCurrentPlan, targetPlan.Scenarios.Count, targetPlan.Scenarios.Sum(x => x.EffectiveRatePerMinute()));
+        runDialogEnv = Envs.ActiveName;
+        runDialogDuration = Math.Max(1, targetPlan.DurationSeconds);
+    }
+
+    private void CloseRunDialog() => runDialog = null;
+
+    private void ConfirmRunDialog()
+    {
+        if (runDialog is not { } target || Sim.IsRunning) return;
+        runDialog = null;
+        if (Sim.Current.IsHistorical) ApiRun.ReturnToLive();
+        if (target.IsPreset && !target.IsCurrentPlan)
+            Sim.LoadPreset(target.Name);
+        if (runDialogDuration > 0 && Sim.Plan.DurationSeconds != runDialogDuration)
+            Sim.Plan.DurationSeconds = runDialogDuration;
+        if (!string.Equals(Envs.ActiveName, runDialogEnv, StringComparison.Ordinal))
+            Envs.SetActive(string.IsNullOrWhiteSpace(runDialogEnv) ? null : runDialogEnv);
+        Sim.Start();
         Nav.NavigateTo("overview");
     }
 

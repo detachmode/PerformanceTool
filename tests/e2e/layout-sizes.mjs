@@ -95,7 +95,7 @@ try {
     await state('overview-finished', () => go('overview'));
     await state('overview-plan', async () => {
       await go('plans');
-      await page.getByRole('button', { name: 'Configure plan', exact: true }).click();
+      await page.getByRole('button', { name: 'Configure', exact: true }).first().click();
       await page.waitForSelector('.run-pf-trigger');
     });
     if (!phone) {

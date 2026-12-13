@@ -68,6 +68,7 @@ public sealed class FakeRunSource : IRunSource
     public string PresetName { get; private set; } = "Black Friday mix";
     public List<FakePreset> Presets { get; } = [];
     public IReadOnlyList<string> PresetNames => Presets.Select(p => p.Name).ToList();
+    public LoadPlan? GetPresetPlan(string name) => Presets.FirstOrDefault(p => string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase))?.Plan;
     public bool HasUnsavedChanges => Fingerprint(Plan) != savedFingerprint;
 
     // Run state.
@@ -86,6 +87,7 @@ public sealed class FakeRunSource : IRunSource
     private readonly List<Pending> pending = [];
     private int sequence;
     private string runId = "";
+    private string runTitle = "";
     private DateTimeOffset runStartedUtc;
     private System.Diagnostics.Stopwatch sw = new();
     private double pausedTotal, pauseAt;
@@ -225,6 +227,7 @@ public sealed class FakeRunSource : IRunSource
     {
         runPlan = Plan.Clone();
         runProfiles = [.. Profiles];
+        runTitle = string.IsNullOrWhiteSpace(PresetName) ? "New Plan" : PresetName;
         var n = runPlan.Scenarios.Count;
         pending.Clear();
         store = new RunStore(n, StoreOptions);
@@ -326,6 +329,7 @@ public sealed class FakeRunSource : IRunSource
     {
         runPlan = Plan.Clone();
         runProfiles = [.. Profiles];
+        runTitle = string.IsNullOrWhiteSpace(PresetName) ? "New Plan" : PresetName;
         var n = runPlan.Scenarios.Count;
         pending.Clear();
         store = new RunStore(n, StoreOptions);
@@ -598,7 +602,9 @@ public sealed class FakeRunSource : IRunSource
             : state == FakeRunState.Finished
                 ? RunViewMode.FinishedRun
                 : RunViewMode.IdlePlan;
-        var title = string.IsNullOrWhiteSpace(PresetName) ? "New Plan" : PresetName;
+        var title = viewMode == RunViewMode.IdlePlan
+            ? (string.IsNullOrWhiteSpace(PresetName) ? "New Plan" : PresetName)
+            : (string.IsNullOrWhiteSpace(runTitle) ? "New Plan" : runTitle);
         return new RunSnapshot(state, elapsed, runPlan, labels, views, store, running, runtime.Snapshot(), shutdown, preflight, steps, viewMode, title, runStartedUtc);
     }
 

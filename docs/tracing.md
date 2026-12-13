@@ -125,6 +125,7 @@ Export is **off** until an endpoint is set (or when `OTEL_SDK_DISABLED=true`). `
 | **Traces-only endpoint** | — | `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` | *(used as written, without appending `/v1/traces`)* |
 | **Protocol** | `Tracing:Protocol` (`Tracing__Protocol`) | `OTEL_EXPORTER_OTLP_PROTOCOL` (or `OTEL_EXPORTER_OTLP_TRACES_PROTOCOL`) | `http/protobuf` (port `4318`); also supports `grpc` (port `4317`) |
 | **Service name** | `Tracing:ServiceName` (`Tracing__ServiceName`) | `OTEL_SERVICE_NAME` | `beesharp` |
+| **[HTTP network milestones](#http-network-milestones)** | `Tracing:NetworkEvents` (`Tracing__NetworkEvents`) | — | `true` when tracing is enabled |
 | **Sampler** | `Tracing:Sampler` (`Tracing__Sampler`) | `OTEL_TRACES_SAMPLER` | `parentbased_always_on` (or `parentbased_traceidratio` when only `SamplerArg` is set) |
 | **Sampler argument** | `Tracing:SamplerArg` (`Tracing__SamplerArg`) | `OTEL_TRACES_SAMPLER_ARG` | `1.0` (ratio in `0.0`..`1.0` for ratio-based samplers) |
 | **Trace URL template** | `Tracing:TraceUrlTemplate` (`Tracing__TraceUrlTemplate`) | — | *(none — configurable in UI Settings)* |
@@ -262,3 +263,11 @@ one warning per problem (store unreachable or answering with an error), and per-
 `runs trace` prints the reason and exits with code 3.
 
 See [`docs/cli.md`](cli.md) for all options and [`examples/tracing/README.md`](../examples/tracing/README.md) to try it with the compose stack.
+
+## HTTP network milestones
+
+The host and CLI include network events by default when exporting traces. Set `Tracing__NetworkEvents=false` to skip the extra network listeners while retaining call spans. In appsettings.json use `{ "Tracing": { "NetworkEvents": false } }`. This setting alone never enables OTLP export. With a custom provider, keep the handle from `BeesharpTracing.EnableNetworkEvents()` alive for the recording period.
+
+Expand a sampled HTTP call span in Tempo to see timestamped .NET events such as `ResolutionStart`, `ConnectStart`, `HandshakeStart`, their stop or failure events, `ConnectionEstablished`, `RequestLeftQueue`, `RequestHeadersStart` and `ResponseHeadersStop`. Only event names and timestamps are added. Connection setup events depend on the execution context and may be absent with pooled or shared connections. A connection attempt may serve a different request.
+
+The span includes setup. For a GET with the usual HTTP events, the default slow-call measurement runs from `RequestHeadersStop` to `ResponseHeadersStop`. Missing events can widen that interval. Timing split also accounts for response reading. Enabling these events leaves the calculation unchanged.

@@ -16,6 +16,7 @@
         "traces" => "Traces",
         "compare" => "Compare",
         "plans" => "Plans",
+        "plans/edit" => string.IsNullOrWhiteSpace(Sim.PresetName) ? "New Plan" : Sim.PresetName,
         "settings" => "Settings",
         "editor" or "scripts" => "Scripts",
         "environments" => "Environments",
@@ -35,7 +36,7 @@
     {
         <a href="experimental">Experimental</a>
     }
-    else if (path == "overview" && run.IsIdlePlan)
+    else if (path == "plans/edit" || (path == "overview" && run.IsIdlePlan))
     {
         <a href="plans">Plans</a>
     }

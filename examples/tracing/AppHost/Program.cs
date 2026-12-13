@@ -40,20 +40,54 @@ Directory.CreateDirectory(scripts);
 Directory.CreateDirectory(presets);
 Directory.CreateDirectory(environments);
 
-// Seed a default environment wired to the AppHost's Jaeger instance so runs collect and store traces automatically when selected.
-var localJaegerEnvPath = Path.Combine(environments, "Local Jaeger.json");
-if (!File.Exists(localJaegerEnvPath))
+// Seed default environments (Local Jaeger works out of the box; the others are sample environments for UI testing).
+void SeedEnv(string fileName, string json)
 {
-    File.WriteAllText(localJaegerEnvPath, """
-        {
-          "name": "Local Jaeger",
-          "variables": [
-            { "key": "TraceStore.Kind", "value": "jaeger" },
-            { "key": "TraceStore.Url", "value": "http://localhost:16687" }
-          ]
-        }
-        """);
+    var path = Path.Combine(environments, fileName);
+    if (!File.Exists(path)) File.WriteAllText(path, json);
 }
+
+SeedEnv("local-jaeger.json", """
+    {
+      "name": "Local Jaeger",
+      "variables": [
+        { "key": "TraceStore.Kind", "value": "jaeger" },
+        { "key": "TraceStore.Url", "value": "http://localhost:16687" }
+      ]
+    }
+    """);
+
+SeedEnv("staging-eu.json", """
+    {
+      "name": "Staging EU",
+      "variables": [
+        { "key": "BaseUrl", "value": "https://shop.staging.eu.example.internal" },
+        { "key": "Region", "value": "eu-central-1" },
+        { "key": "TraceStore.Kind", "value": "jaeger" },
+        { "key": "TraceStore.Url", "value": "https://jaeger.staging.eu.example.internal" }
+      ]
+    }
+    """);
+
+SeedEnv("production-canary.json", """
+    {
+      "name": "Production Canary",
+      "variables": [
+        { "key": "BaseUrl", "value": "https://canary.shop.example.com" },
+        { "key": "Region", "value": "eu-west-1" }
+      ]
+    }
+    """);
+
+SeedEnv("dev-sandbox.json", """
+    {
+      "name": "Dev Sandbox",
+      "variables": [
+        { "key": "BaseUrl", "value": "https://sandbox.shop.example.internal" },
+        { "key": "Tenant", "value": "demo-01" }
+      ]
+    }
+    """);
 
 // Point the compiled Beesharp.Host scenarios at local shop-api (http://localhost:5292)
 // so pressing Play in Beesharp works immediately out of the box.
@@ -131,6 +165,7 @@ builder.AddDotnetProject("beesharp", beesharpProject)
     .WithEnvironment("Presets__Directory", presets)
     .WithEnvironment("Environments__Directory", environments)
     .WithEnvironment("Storage__DuckDbPath", Path.Combine(dataDirectory, "beesharp.duckdb"))
+    .WithEnvironment("Plan__DefaultEnvironment", "Local Jaeger")
     .WithEnvironment("ShopApiUrl", shopApiLocalUrl)
     .WithEnvironment("ASPNETCORE_ENVIRONMENT", "Development")
     .WithEnvironment("URLS", "https://0.0.0.0:7050")

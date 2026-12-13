@@ -181,6 +181,8 @@ internal sealed class CallSpan
     public string SpanId => activity.SpanId.ToHexString();
     public bool IsRecorded => activity.Recorded;
 
+    internal void AddNetworkEvent(string name) => activity.AddEvent(new ActivityEvent(name));
+
     /// <summary>Names the span after the call's endpoint and records the outcome. Does not end the span.</summary>
     public void Finish(string endpoint, int? statusCode, string? error)
     {

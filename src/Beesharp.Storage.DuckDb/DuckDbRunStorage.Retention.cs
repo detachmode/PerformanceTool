@@ -46,7 +46,11 @@ public sealed partial class DuckDbRunStorage
     {
         await FlushAsync(ct);
         lock (dbLock)
-            return DeleteRunLocked(runId);
+        {
+            if (!DeleteRunLocked(runId)) return false;
+            CheckpointLocked();
+            return true;
+        }
     }
 
     private bool RunExistsLocked(string runId)
@@ -60,6 +64,7 @@ public sealed partial class DuckDbRunStorage
     private bool DeleteRunLocked(string runId)
     {
         if (!RunExistsLocked(runId)) return false;
+        using var transaction = conn.BeginTransaction();
 
         using (var cmd = conn.CreateCommand())
         {
@@ -81,7 +86,7 @@ public sealed partial class DuckDbRunStorage
             cmd.ExecuteNonQuery();
         }
 
-        CheckpointLocked();
+        transaction.Commit();
         return true;
     }
 
@@ -123,6 +128,14 @@ public sealed partial class DuckDbRunStorage
         var used = GetLogicalUsedBytesLocked();
         if (used <= maxBytes) return;
 
+        // A large WAL can push the estimate over the cap even when the checkpointed data fits.
+        if (retention.LogicalSizeOverride is null && !IsInMemoryPath(DatabasePath))
+        {
+            if (!CheckpointLocked()) return;
+            used = GetLogicalUsedBytesLocked();
+            if (used <= maxBytes) return;
+        }
+
         var targetBytes = (long)(maxBytes * retention.TargetWatermarkRatio);
         var allRuns = LoadCandidateRunsLocked();
         var newestRunId = allRuns.Count > 0 ? allRuns[^1].RunId : null;
@@ -139,7 +152,7 @@ public sealed partial class DuckDbRunStorage
             if ((r.Flags & RunTrimmedFlags.OkLogs) != 0) continue;
             ApplyTier1Locked(r.RunId);
             candidates[i] = r with { Flags = r.Flags | RunTrimmedFlags.OkLogs };
-            CheckpointLocked();
+            if (!CheckpointLocked()) return;
             used = GetLogicalUsedBytesLocked();
         }
 
@@ -150,7 +163,7 @@ public sealed partial class DuckDbRunStorage
             if ((r.Flags & RunTrimmedFlags.HeadersAndTraces) != 0) continue;
             ApplyTier2Locked(r.RunId);
             candidates[i] = r with { Flags = r.Flags | RunTrimmedFlags.HeadersAndTraces };
-            CheckpointLocked();
+            if (!CheckpointLocked()) return;
             used = GetLogicalUsedBytesLocked();
         }
 
@@ -161,7 +174,7 @@ public sealed partial class DuckDbRunStorage
             if ((r.Flags & RunTrimmedFlags.SummaryOnly) != 0) continue;
             ApplyTier3Locked(r.RunId);
             candidates[i] = r with { Flags = r.Flags | RunTrimmedFlags.SummaryOnly };
-            CheckpointLocked();
+            if (!CheckpointLocked()) return;
             used = GetLogicalUsedBytesLocked();
         }
 
@@ -170,7 +183,7 @@ public sealed partial class DuckDbRunStorage
         {
             var r = candidates[i];
             if (string.Equals(r.RunId, newestRunId, StringComparison.Ordinal)) continue;
-            DeleteRunLocked(r.RunId);
+            if (!DeleteRunLocked(r.RunId) || !CheckpointLocked()) return;
             used = GetLogicalUsedBytesLocked();
         }
 
@@ -214,6 +227,7 @@ public sealed partial class DuckDbRunStorage
 
     private void ApplyTier1Locked(string runId)
     {
+        using var transaction = conn.BeginTransaction();
         using var cmd = conn.CreateCommand();
         cmd.CommandText = $"""
             DELETE FROM logs WHERE run_id = $1 AND is_failed = FALSE AND is_slow = FALSE AND entry >= 0;
@@ -221,10 +235,12 @@ public sealed partial class DuckDbRunStorage
             """;
         cmd.Parameters.Add(new DuckDBParameter(runId));
         cmd.ExecuteNonQuery();
+        transaction.Commit();
     }
 
     private void ApplyTier2Locked(string runId)
     {
+        using var transaction = conn.BeginTransaction();
         using var cmd = conn.CreateCommand();
         cmd.CommandText = $"""
             UPDATE calls SET headers_json = NULL WHERE run_id = $1;
@@ -234,10 +250,12 @@ public sealed partial class DuckDbRunStorage
             """;
         cmd.Parameters.Add(new DuckDBParameter(runId));
         cmd.ExecuteNonQuery();
+        transaction.Commit();
     }
 
     private void ApplyTier3Locked(string runId)
     {
+        using var transaction = conn.BeginTransaction();
         // Snapshot per-endpoint aggregates before deleting raw calls
         var facts = LoadCallFacts(runId);
         if (facts.Count > 0)
@@ -275,6 +293,7 @@ public sealed partial class DuckDbRunStorage
             flagCmd.Parameters.Add(new DuckDBParameter(runId));
             flagCmd.ExecuteNonQuery();
         }
+        transaction.Commit();
     }
 
     private void CapFailedBeeLogsLocked(string runId, int maxBees, int maxLines)
@@ -450,15 +469,17 @@ public sealed partial class DuckDbRunStorage
             filtered.Sum(e => (long)e.FailedCount));
     }
 
-    private void CheckpointLocked()
+    private bool CheckpointLocked()
     {
         try
         {
             ExecuteSql("CHECKPOINT;");
+            return true;
         }
         catch (Exception ex)
         {
             logger?.LogWarning(ex, "DuckDB CHECKPOINT failed.");
+            return false;
         }
     }
 

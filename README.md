@@ -41,6 +41,7 @@ services:
       # Optional: cap DuckDB disk usage with tiered retention & startup compaction (unlimited when unset).
       # Storage__MaxSizeMb: 512
       # Optional: send the actors' traces (actor, step and call spans) to an OpenTelemetry collector. Off without it.
+      # Tracing__NetworkEvents: "false"  # Disable DNS, TCP, TLS and HTTP events on sampled call spans (default true)
       # Tracing__OtlpEndpoint: http://otel-collector:4318   # http/protobuf; for gRPC use :4317 and Tracing__Protocol: grpc
       # Optional: control cluster-wide trace sampling (e.g. 0.1 = 10% via parentbased_traceidratio; also works without OTLP export).
       # OTEL_TRACES_SAMPLER_ARG: "0.1"
@@ -95,7 +96,9 @@ By default DuckDB storage (`data/beesharp.duckdb`) is **unlimited**. On long-run
 Storage__MaxSizeMb=512
 ```
 
-When `MaxSizeMb` is unset or `<= 0`, no automatic trimming runs. When set, Beesharp enforces the cap down to an **80% target watermark** using a **4-tier retention policy** on oldest non-active runs first (preserving failures and summaries longest):
+When `MaxSizeMb` is unset or `<= 0`, no automatic trimming runs. The limit applies to DuckDB's used blocks plus the write-ahead log. Before trimming, Beesharp checkpoints the database and measures again. Free blocks can be reused, so the file on disk may remain larger than the configured limit. Allow extra space on the volume for writes and startup compaction.
+
+When usage exceeds the limit, Beesharp targets **80%** of the limit using a **4-tier retention policy** on oldest non-active runs first (preserving failures and summaries longest).
 
 1. **Tier 1 (`OkLogs`):** removes logs of successful (`ok`) bees; keeps failed, slow, host, preflight, and shutdown logs.
 2. **Tier 2 (`HeadersAndTraces`):** drops captured HTTP headers (`calls.headers_json`) and fetched distributed trace spans.

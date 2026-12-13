@@ -23,6 +23,8 @@ public interface IRunSource : IDisposable
     LoadPlan Plan { get; }
     string PresetName { get; }
     IReadOnlyList<string> PresetNames { get; }
+    /// <summary>Returns the saved plan for <paramref name="name"/> if already loaded in memory, otherwise null.</summary>
+    LoadPlan? GetPresetPlan(string name) => null;
     /// <summary>True when the plan differs from the loaded or last saved preset.</summary>
     bool HasUnsavedChanges { get; }
     /// <summary>True when this scenario entry differs from the loaded or last saved preset (new or edited).</summary>

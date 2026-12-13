@@ -69,7 +69,10 @@ public static class TracingRegistration
             .ConfigureResource(resource => resource.AddService(settings.ServiceName))
             .AddSource(BeesharpTracing.SourceName)
             .SetSampler(BuildSampler(settings.EffectiveSampler))
-            .AddProcessor(new ExternalSamplerScopeProcessor(BeesharpTracing.UseExternalSampler()));
+            .AddProcessor(new TracingScopeProcessor(BeesharpTracing.UseExternalSampler()));
+
+        if (settings.NetworkEvents)
+            builder.AddProcessor(new TracingScopeProcessor(BeesharpTracing.EnableNetworkEvents()));
 
         if (settings.OtlpEndpoint is { } endpoint)
         {
@@ -105,7 +108,7 @@ public static class TracingRegistration
         _ => new ParentBasedSampler(new AlwaysOnSampler()),
     };
 
-    private sealed class ExternalSamplerScopeProcessor(IDisposable scope) : BaseProcessor<Activity>
+    private sealed class TracingScopeProcessor(IDisposable scope) : BaseProcessor<Activity>
     {
         protected override void Dispose(bool disposing)
         {

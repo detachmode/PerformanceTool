@@ -1,5 +1,6 @@
 @* Only the current plan has launch controls. Finished and stored runs share a read-only results view. *@
 @page "/overview"
+@page "/plans/edit"
 @layout RunLayout
 @implements IDisposable
 @inject IRunSource Sim
@@ -12,13 +13,14 @@
 @inject IJSRuntime JS
 @inject PhoneState Phone
 
-<PageTitle>@(Sim.Current.IsIdlePlan ? Sim.Current.DisplayTitle : "Overview") · Beesharp</PageTitle>
+<PageTitle>@(IsPlanEditRoute || Sim.Current.IsIdlePlan ? (string.IsNullOrWhiteSpace(Sim.PresetName) ? "New Plan" : Sim.PresetName) : "Overview") · Beesharp</PageTitle>
 
 @{
     var s = Sim.Current;
     var plan = Sim.Plan;
-    var locked = Sim.IsRunning;
-    var isIdlePlan = s.IsIdlePlan;
+    var isPlanEdit = IsPlanEditRoute;
+    var locked = IsEditLocked;
+    var isIdlePlan = isPlanEdit || s.IsIdlePlan;
     var state = s.Paused ? "Paused" : s.Running ? "Running" : s.State == FakeRunState.Finished ? "Finished" : "Idle";
 
     if (selected >= plan.Scenarios.Count) selected = plan.Scenarios.Count - 1;
@@ -33,8 +35,8 @@
         && scenario.Spec.Fields.Where(f => f.Advanced).Any(f => cfgErr.Fields.Keys.Any(k => k.StartsWith(f.JsonName, StringComparison.Ordinal)));
     var totalPlanRate = plan.Scenarios.Sum(x => x.EffectiveRatePerMinute());
     var estTotalBees = (long)Math.Round(totalPlanRate * (plan.DurationSeconds / 60.0));
-    var showingResults = s.IsHistorical || s.ViewMode == RunViewMode.FinishedRun;
-    var planTitle = s.DisplayTitle;
+    var showingResults = !isPlanEdit && (s.IsHistorical || s.ViewMode == RunViewMode.FinishedRun);
+    var planTitle = isPlanEdit ? (string.IsNullOrWhiteSpace(Sim.PresetName) ? "New Plan" : Sim.PresetName) : s.DisplayTitle;
     var hasSideSelection = isIdlePlan && (isPlanSelected || cfg is not null);
     var sideOpen = hasSideSelection && !Phone.IsPhone;
 }
@@ -49,15 +51,17 @@
             {
                 <span class="history-tag">PLAN EDITOR</span>
             }
-            <h1 class="heading-with-ico"><AppIcon Name="@(isIdlePlan ? "gauge" : "chart")" Size="22" /><span>@planTitle</span></h1>
-            @if (isIdlePlan)
-            {
-                <span class="pe-plan-summary mono">@plan.Scenarios.Count @(plan.Scenarios.Count == 1 ? "scenario" : "scenarios") · @Format.Rate(totalPlanRate) bees/min · ~@(estTotalBees >= 1000 ? (estTotalBees / 1000.0).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture) + "k" : estTotalBees.ToString(System.Globalization.CultureInfo.InvariantCulture)) bees</span>
-            }
-            else
-            {
-                <span class="muted">@(showingResults ? "Results" : state) · @Format.Plural(s.Scenarios.Sum(x => x.Finished), "bee", "bees")</span>
-            }
+            <div class="preset-title-row">
+                <h1 class="heading-with-ico"><AppIcon Name="@(isIdlePlan ? "gauge" : "chart")" Size="22" /><span>@planTitle</span></h1>
+                @if (isIdlePlan)
+                {
+                    <span class="pe-plan-summary mono">@plan.Scenarios.Count @(plan.Scenarios.Count == 1 ? "scenario" : "scenarios") · @Format.Rate(totalPlanRate) bees/min · ~@(estTotalBees >= 1000 ? (estTotalBees / 1000.0).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture) + "k" : estTotalBees.ToString(System.Globalization.CultureInfo.InvariantCulture)) bees</span>
+                }
+                else
+                {
+                    <span class="muted">@(showingResults ? "Results" : state) · @Format.Plural(s.Scenarios.Sum(x => x.Finished), "bee", "bees")</span>
+                }
+            </div>
         </div>
         @if (isIdlePlan && !DataMode.IsFakeMode && returnRunId is not null)
         {
@@ -142,7 +146,11 @@
     else
     {
     <section class="run-launch-card" aria-label="Run and preflight controls">
-        @if (returnRunId is not null && !DataMode.IsFakeMode)
+        @if (isPlanEdit && Sim.IsRunning)
+        {
+            <div class="plan-context muted">Editing draft plan while a run is active. Changes won’t affect the running test.</div>
+        }
+        else if (returnRunId is not null && !DataMode.IsFakeMode)
         {
             <div class="plan-context muted">Changes sync to the current plan. Previous results stay unchanged.</div>
         }
@@ -198,9 +206,9 @@
         {
             <div class="run-pf-row">
                 <button type="button" class="run-pf-trigger"
-                        disabled="@(openingResults || plan.Scenarios.Count == 0)"
+                        disabled="@(Sim.IsRunning || openingResults || plan.Scenarios.Count == 0)"
                         @onclick="StartRun"
-                        title="@(hasPreflight ? "Run the preflight, then start the scenarios" : "Start load test run")">
+                        title="@(Sim.IsRunning ? "Wait for the active run to finish before starting another run" : hasPreflight ? "Run the preflight, then start the scenarios" : "Start load test run")">
                     <span class="run-pf-play" aria-hidden="true">
                         <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.2v13.6a.8.8 0 0 0 1.2.7l11-6.8a.8.8 0 0 0 0-1.4l-11-6.8A.8.8 0 0 0 8 5.2z"/></svg>
                     </span>
@@ -899,11 +907,16 @@
         Edited();
     }
 
+    private bool IsPlanEditRoute => Nav.ToBaseRelativePath(Nav.Uri).Split('?', '#')[0].Trim('/').Equals("plans/edit", StringComparison.OrdinalIgnoreCase);
+    private bool IsEditLocked => !IsPlanEditRoute && Sim.IsRunning;
+
     private void StartRun()
     {
         if (Sim.IsRunning || Sim.Plan.Scenarios.Count == 0) return;
         ClearDrawerState();
         Sim.Start();
+        if (IsPlanEditRoute)
+            Nav.NavigateTo("overview");
     }
 
     private void OnAddKey(KeyboardEventArgs e)
@@ -1196,7 +1209,7 @@
 
     private void DuplicateAt(int idx)
     {
-        if (Sim.IsRunning || idx < 0 || idx >= Sim.Plan.Scenarios.Count) return;
+        if (IsEditLocked || idx < 0 || idx >= Sim.Plan.Scenarios.Count) return;
         Sim.DuplicateEntry(idx);
         selected = idx + 1;
         addOpen = false;
@@ -1207,7 +1220,7 @@
 
     private void RemoveAt(int idx)
     {
-        if (Sim.IsRunning || idx < 0 || idx >= Sim.Plan.Scenarios.Count) return;
+        if (IsEditLocked || idx < 0 || idx >= Sim.Plan.Scenarios.Count) return;
         undoEntries = Sim.Plan.Scenarios.Select(x => x.Clone()).ToList();
         undoMessage = $"Removed “{LabelOf(Sim.Plan.Scenarios[idx])}”.";
         Sim.RemoveEntry(idx);
@@ -1218,7 +1231,7 @@
 
     private void UndoPlanChange()
     {
-        if (undoEntries is null || Sim.IsRunning) return;
+        if (undoEntries is null || IsEditLocked) return;
         Sim.RestoreEntries(undoEntries);
         undoEntries = null;
         selected = Sim.Plan.Scenarios.Count > 0 ? 0 : -1;
@@ -1229,7 +1242,7 @@
 
     private void OnChanged()
     {
-        if (!wasRunning && Sim.IsRunning)
+        if (!wasRunning && Sim.IsRunning && !IsPlanEditRoute)
             ClearDrawerState();
         wasRunning = Sim.IsRunning;
 

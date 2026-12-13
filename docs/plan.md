@@ -209,3 +209,5 @@ Everything that shows data is clickable, inspectable, filterable and isolatable.
 ## Completed investigations
 - [x] Open a comparison cell during a live run and inspect downstream spans in a waterfall or a 3D service view (0086).
 - [x] Browse saved traces by run, bee, trace ID and selection reason (0086).
+- [x] Check DuckDB usage after checkpoint before trimming and retire secondary bulk-table indexes (0088).
+- [x] Optional network milestones on sampled HTTP call spans (0088).

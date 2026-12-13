@@ -586,7 +586,7 @@ public sealed class RetentionAndCompactionTests
                 var rng = new Random(42);
                 var payloadBuf = new char[512];
 
-                foreach (var (runId, offsetMin, beeCount) in new[] { ("run-big-old", 0, 600), ("run-small-new", 10, 5) })
+                foreach (var (runId, offsetMin, beeCount) in new[] { ("run-big-old", 0, 4000), ("run-small-new", 10, 5) })
                 {
                     storage.EnqueueRunStarted(runId, t0.AddMinutes(offsetMin), SimplePlan());
                     for (var i = 0; i < beeCount; i++)
@@ -607,6 +607,19 @@ public sealed class RetentionAndCompactionTests
                 await storage.FlushAsync();
             }
 
+            // Upgrade an indexed database and exercise bulk deletion with real persisted indexes.
+            using (var raw = new DuckDBConnection($"Data Source={dbPath}"))
+            {
+                raw.Open();
+                using var cmd = raw.CreateCommand();
+                cmd.CommandText = """
+                    CREATE INDEX idx_logs_run_seq ON logs(run_id, sequence);
+                    CREATE INDEX idx_calls_run_seq ON calls(run_id, sequence);
+                    CREATE INDEX idx_bees_run_seq ON bees(run_id, sequence);
+                    CHECKPOINT;
+                    """;
+                cmd.ExecuteNonQuery();
+            }
             var sizeBeforeCompaction = new FileInfo(dbPath).Length;
             Assert.True(sizeBeforeCompaction > 1_500_000, $"Expected seeded DB > 1.5 MB, got {sizeBeforeCompaction} bytes.");
 
@@ -630,6 +643,13 @@ public sealed class RetentionAndCompactionTests
                 Assert.Equal(5, endpoints.TotalCalls);
             }
 
+            using (var raw = new DuckDBConnection($"Data Source={dbPath}"))
+            {
+                raw.Open();
+                using var cmd = raw.CreateCommand();
+                cmd.CommandText = "SELECT count(*) FROM duckdb_indexes() WHERE index_name LIKE 'idx_%';";
+                Assert.Equal(0L, cmd.ExecuteScalar());
+            }
             var sizeAfterCompaction = new FileInfo(dbPath).Length;
             Assert.True(sizeAfterCompaction < sizeBeforeCompaction,
                 $"Expected compacted DB ({sizeAfterCompaction} bytes) to be smaller than original ({sizeBeforeCompaction} bytes).");

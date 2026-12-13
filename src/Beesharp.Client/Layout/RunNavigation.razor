@@ -10,7 +10,7 @@
     var scenario = ScenarioLink.IndexOf(address).HasValue;
     var run = Sim.Current;
 }
-@if (!run.IsIdlePlan || !address.StartsWith("overview", StringComparison.OrdinalIgnoreCase))
+@if (!address.StartsWith("plans/edit", StringComparison.OrdinalIgnoreCase) && (!run.IsIdlePlan || !address.StartsWith("overview", StringComparison.OrdinalIgnoreCase)))
 {
     <section class="run-context" aria-label="Run navigation and controls">
         <nav class="nav" aria-label="Run views">

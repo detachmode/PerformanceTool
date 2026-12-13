@@ -6,7 +6,7 @@ namespace Beesharp.Services.Tracing;
 
 /// <summary>
 /// Where Beesharp's own spans are exported and how traces are sampled (brain 0063, 0079). Export is <b>off unless an endpoint is configured</b>. Read from configuration with
-/// <see cref="FromConfiguration"/>: the section <c>Tracing</c> (<c>Tracing:OtlpEndpoint</c>, <c>Tracing:Protocol</c>, <c>Tracing:ServiceName</c>, <c>Tracing:Sampler</c>, <c>Tracing:SamplerArg</c>;
+/// <see cref="FromConfiguration"/>: the section <c>Tracing</c> (<c>Tracing:OtlpEndpoint</c>, <c>Tracing:Protocol</c>, <c>Tracing:ServiceName</c>, <c>Tracing:Sampler</c>, <c>Tracing:SamplerArg</c>, <c>Tracing:NetworkEvents</c>;
 /// <c>Tracing__OtlpEndpoint</c> as an environment variable) wins over the standard OpenTelemetry environment variables
 /// (<c>OTEL_EXPORTER_OTLP_ENDPOINT</c>, <c>OTEL_EXPORTER_OTLP_PROTOCOL</c>, <c>OTEL_SERVICE_NAME</c>, <c>OTEL_TRACES_SAMPLER</c>, <c>OTEL_TRACES_SAMPLER_ARG</c>).
 /// </summary>
@@ -22,6 +22,9 @@ public sealed record TracingSettings(
     string? TraceUrlTemplate = null,
     TraceSamplerConfig? Sampler = null)
 {
+    /// <summary>Include network milestones as events on sampled HTTP call spans.</summary>
+    public bool NetworkEvents { get; init; } = true;
+
     /// <summary>The service name when nothing configures one.</summary>
     public const string DefaultServiceName = "beesharp";
 
@@ -45,6 +48,9 @@ public sealed record TracingSettings(
     {
         ArgumentNullException.ThrowIfNull(configuration);
 
+        var networkEvents = true;
+        if (First(configuration["Tracing:NetworkEvents"]) is { } value && !bool.TryParse(value, out networkEvents))
+            throw new InvalidOperationException("Tracing:NetworkEvents must be true or false.");
         var serviceName = First(configuration["Tracing:ServiceName"], configuration["OTEL_SERVICE_NAME"]) ?? DefaultServiceName;
         var sdkDisabled = string.Equals(configuration["OTEL_SDK_DISABLED"], "true", StringComparison.OrdinalIgnoreCase);
         var traceUrlTemplate = First(configuration["Tracing:TraceUrlTemplate"]);
@@ -59,11 +65,11 @@ public sealed record TracingSettings(
         var protocol = ParseProtocol(protocolText);
 
         var text = First(tracesSpecific, configured);
-        if (text is null || sdkDisabled) return new TracingSettings(null, protocol, serviceName, traceUrlTemplate, sampler);
+        if (text is null || sdkDisabled) return new TracingSettings(null, protocol, serviceName, traceUrlTemplate, sampler) { NetworkEvents = networkEvents };
         if (!Uri.TryCreate(text, UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https"))
             throw new InvalidOperationException($"Tracing endpoint '{text}' is not an absolute http(s) URL, e.g. http://localhost:4318 (http/protobuf, the default) or http://localhost:4317 (grpc).");
 
-        return new TracingSettings(tracesSpecific is not null ? uri : ForProtocol(uri, protocol), protocol, serviceName, traceUrlTemplate, sampler);
+        return new TracingSettings(tracesSpecific is not null ? uri : ForProtocol(uri, protocol), protocol, serviceName, traceUrlTemplate, sampler) { NetworkEvents = networkEvents };
     }
 
     private static TraceSamplerConfig ParseSampler(string? samplerText, string? argText)

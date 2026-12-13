@@ -1,3 +1,5 @@
+using System.Diagnostics.Tracing;
+using Beesharp.Services.Scenarios;
 using System.Buffers.Binary;
 using System.Diagnostics;
 
@@ -139,6 +141,55 @@ public static class BeesharpTracing
         var value = BinaryPrimitives.ReadUInt64BigEndian(bytes[8..]);
         var threshold = (ulong)(ratio * ulong.MaxValue);
         return value < threshold ? ActivitySamplingResult.AllDataAndRecorded : ActivitySamplingResult.PropagationData;
+    }
+
+    private static readonly object NetworkLock = new();
+    private static NetworkListener? networkListener;
+    private static int networkUsers;
+    internal static bool NetworkEventsEnabled => Volatile.Read(ref networkUsers) > 0;
+
+    /// <summary>Collect network milestones on sampled HTTP calls until the returned handle is disposed.</summary>
+    public static IDisposable EnableNetworkEvents()
+    {
+        lock (NetworkLock)
+        {
+            networkListener ??= new NetworkListener();
+            networkUsers++;
+        }
+        return new CallbackScope(static () =>
+        {
+            lock (NetworkLock)
+            {
+                if (--networkUsers != 0) return;
+                networkListener?.Dispose();
+                networkListener = null;
+            }
+        });
+    }
+
+    private sealed class NetworkListener : EventListener
+    {
+        protected override void OnEventSourceCreated(EventSource source)
+        {
+            if (source.Name is "System.Net.Http" or "System.Net.NameResolution" or "System.Net.Sockets" or "System.Net.Security")
+                EnableEvents(source, EventLevel.Informational);
+        }
+
+        protected override void OnEventWritten(EventWrittenEventArgs data)
+        {
+            // Only names and timestamps. Payloads may contain hosts, paths and other private data.
+            switch (data.EventName)
+            {
+                case "ResolutionStart" or "ResolutionStop" or "ResolutionFailed":
+                case "ConnectStart" or "ConnectStop" or "ConnectFailed":
+                case "HandshakeStart" or "HandshakeStop" or "HandshakeFailed":
+                case "ConnectionEstablished" or "RequestLeftQueue":
+                case "RequestHeadersStart" or "RequestHeadersStop" or "RequestContentStop":
+                case "ResponseHeadersStart" or "ResponseHeadersStop" or "ResponseContentStop":
+                    HttpWireTimingTracker.RecordNetworkEvent(data.EventName);
+                    break;
+            }
+        }
     }
 
     private sealed class CallbackScope(Action onDispose) : IDisposable

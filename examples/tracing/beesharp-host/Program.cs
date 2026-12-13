@@ -41,4 +41,45 @@ builder.AddPreset("Shop full mix", plan => plan
         label: "Returns & refund"))
     .AsDefault();
 
+builder.AddPreset("Quick smoke", plan => plan
+    .Duration(TimeSpan.FromSeconds(30))
+    .MaxConcurrency(20)
+    .Timeout(TimeSpan.FromSeconds(15))
+    .Add<CatalogBrowseScenario>(
+        new CatalogBrowseParams(BaseUrl: shopApiUrl, Query: "bee", Products: 2),
+        ratePerMinute: 30,
+        label: "Catalog browse")
+    .Add<FullCheckoutScenario>(
+        new FullCheckoutParams(BaseUrl: shopApiUrl, Items: 1, CouponCode: "SMOKE"),
+        ratePerMinute: 15,
+        label: "Full checkout"));
+
+builder.AddPreset("Checkout spike", plan => plan
+    .Duration(TimeSpan.FromMinutes(1))
+    .MaxConcurrency(80)
+    .Timeout(TimeSpan.FromSeconds(30))
+    .AddBurst<FullCheckoutScenario>(
+        new FullCheckoutParams(BaseUrl: shopApiUrl, Items: 3, CouponCode: "FLASH20"),
+        beesPerBurst: 12,
+        burstsPerMinute: 4,
+        label: "Checkout burst")
+    .AddBurst<ShopJourneyScenario>(
+        new ShopJourneyParams(BaseUrl: shopApiUrl, Products: 4),
+        beesPerBurst: 10,
+        burstsPerMinute: 3,
+        label: "Shopper wave"));
+
+builder.AddPreset("Catalog soak", plan => plan
+    .Duration(TimeSpan.FromMinutes(10))
+    .MaxConcurrency(50)
+    .Timeout(TimeSpan.FromSeconds(30))
+    .Add<CatalogBrowseScenario>(
+        new CatalogBrowseParams(BaseUrl: shopApiUrl, Query: "nectar", Products: 5),
+        ratePerMinute: 120,
+        label: "Catalog browse")
+    .Add<ReturnsRefundScenario>(
+        new ReturnsRefundParams(BaseUrl: shopApiUrl, ProductId: 1),
+        ratePerMinute: 10,
+        label: "Returns & refund"));
+
 await builder.Build().RunAsync();

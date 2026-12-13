@@ -35,21 +35,25 @@ public sealed class EnvironmentStore
     public async Task<IReadOnlyList<EnvironmentDefinition>> ListAsync(CancellationToken ct = default)
     {
         if (!System.IO.Directory.Exists(Directory)) return [];
-        var all = new List<EnvironmentDefinition>();
+        var byName = new Dictionary<string, EnvironmentDefinition>(StringComparer.OrdinalIgnoreCase);
         foreach (var file in System.IO.Directory.EnumerateFiles(Directory, "*.json"))
         {
             try
             {
                 await using var stream = File.OpenRead(file);
                 if (await JsonSerializer.DeserializeAsync<EnvironmentDefinition>(stream, Json, ct) is { Name.Length: > 0 } e)
-                    all.Add(e);
+                {
+                    var isCanonical = string.Equals(Path.GetFullPath(file), PathFor(e.Name), StringComparison.OrdinalIgnoreCase);
+                    if (!byName.ContainsKey(e.Name) || isCanonical)
+                        byName[e.Name] = e;
+                }
             }
             catch (Exception ex) when (ex is JsonException or IOException)
             {
                 logger.LogWarning(ex, "Skipping unreadable environment file {File}", file);
             }
         }
-        return all.OrderBy(e => e.Name, StringComparer.OrdinalIgnoreCase).ToList();
+        return byName.Values.OrderBy(e => e.Name, StringComparer.OrdinalIgnoreCase).ToList();
     }
 
     /// <summary>Loads a single environment by <paramref name="name"/>, or returns <see langword="null"/> if missing or unreadable.</summary>

@@ -106,7 +106,7 @@ public sealed class RecordingHttpHandler : DelegatingHandler
         // The call's span (brain 0063): a child of the current step or actor span. Its traceparent goes on the request here, so it reaches
         // the service whatever handler sits below (also a mock primary handler) and HttpClient does not invent a span of its own.
         var span = ctx.BeginHttpCallSpan(request, makeCurrent: true);
-        var prevWireScope = HttpWireTimingTracker.PushScope(out var wireScope);
+        var prevWireScope = HttpWireTimingTracker.PushScope(out var wireScope, span);
         long startTimestamp = 0;
         var completedNormally = false;
         try
@@ -275,7 +275,7 @@ internal static class HttpCallDiagnosticTracker
             // the traceparent set here wins (HttpClient never overwrites one), so the service becomes a child of the call span, not of an unexported intermediate.
             // The span is not made current: the handler below still owns Activity.Current.
             pending.Span = ctx.BeginHttpCallSpan(req, makeCurrent: false);
-            pending.PrevWireScope = HttpWireTimingTracker.PushScope(out var wireScope);
+            pending.PrevWireScope = HttpWireTimingTracker.PushScope(out var wireScope, pending.Span);
             pending.WireScope = wireScope;
             req.Options.Set(PendingKey, pending);
             Interlocked.Increment(ref activePending);
@@ -383,6 +383,7 @@ internal static class HttpWireTimingTracker
     {
         private long requestStartTs;
         private long requestLeftQueueTs;
+        internal CallSpan? NetworkSpan;
         private long requestHeadersStartTs;
         private long requestHeadersStopTs;
         private long requestContentStopTs;
@@ -480,7 +481,7 @@ internal static class HttpWireTimingTracker
         listener = new HttpEventListener();
     }
 
-    public static WireTimingScope? PushScope(out WireTimingScope scope)
+    public static WireTimingScope? PushScope(out WireTimingScope scope, CallSpan? span)
     {
         EnsureInstalled();
         var prev = CurrentScope.Value;
@@ -494,6 +495,8 @@ internal static class HttpWireTimingTracker
         {
             scope = new WireTimingScope();
         }
+        if (span is { IsRecorded: true } && BeesharpTracing.NetworkEventsEnabled)
+            scope.NetworkSpan = span;
         CurrentScope.Value = scope;
         return prev;
     }
@@ -501,7 +504,14 @@ internal static class HttpWireTimingTracker
     public static void PopScope(WireTimingScope? scope, WireTimingScope? previous, bool returnToPool)
     {
         CurrentScope.Value = previous;
-        if (!returnToPool || scope is null) return;
+        if (scope is null) return;
+        // A connection attempt may outlive its request and retain this ExecutionContext.
+        if (scope.NetworkSpan is not null)
+        {
+            lock (scope) scope.NetworkSpan = null;
+            return;
+        }
+        if (!returnToPool) return;
         if (Interlocked.Increment(ref poolCount) <= MaxPoolSize)
         {
             scope.Clear();
@@ -511,6 +521,12 @@ internal static class HttpWireTimingTracker
         {
             Interlocked.Decrement(ref poolCount);
         }
+    }
+
+    internal static void RecordNetworkEvent(string name)
+    {
+        if (CurrentScope.Value is not { NetworkSpan: not null } scope) return;
+        lock (scope) scope.NetworkSpan?.AddNetworkEvent(name);
     }
 
     private sealed class HttpEventListener : EventListener

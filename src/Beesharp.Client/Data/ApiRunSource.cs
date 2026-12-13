@@ -33,6 +33,8 @@ public sealed class ApiRunSource : IRunSource
     private string syncedFingerprint = "";
 
     private string activeRunId = "";
+    private string? activeRunTitle;
+    private string? pendingRunTitle;
     private string? dismissedRunId;
     private DateTimeOffset activeStartedUtc = DateTimeOffset.UtcNow;
     private RunStore activeStore = new(0);
@@ -53,6 +55,7 @@ public sealed class ApiRunSource : IRunSource
     /// <summary>True once the initial plan workspace state has been fetched from the server.</summary>
     public bool HasLoadedPlan => serverVersion > 0;
     public IReadOnlyList<string> PresetNames => presets.Keys.OrderBy(k => k, StringComparer.OrdinalIgnoreCase).ToList();
+    public LoadPlan? GetPresetPlan(string name) => presets.TryGetValue(name, out var p) ? p : null;
     public bool HasUnsavedChanges => Fingerprint(Plan) != savedFingerprint;
 
     public string CurrentRunId => activeRunId;
@@ -720,6 +723,7 @@ public sealed class ApiRunSource : IRunSource
     public void Start()
     {
         if (Plan.Scenarios.Count == 0) return;
+        pendingRunTitle = string.IsNullOrWhiteSpace(PresetName) ? "New Plan" : PresetName;
         _ = StartRemoteAsync();
     }
 
@@ -866,6 +870,8 @@ public sealed class ApiRunSource : IRunSource
         {
             ClearCallResults();
             activeRunId = dto.RunId;
+            activeRunTitle = pendingRunTitle ?? ResolveHistoryTitle(dto);
+            pendingRunTitle = null;
             activeStartedUtc = dto.StartedUtc;
             activeStore = new RunStore(count);
             lastSequence = -1;
@@ -971,7 +977,9 @@ public sealed class ApiRunSource : IRunSource
                     : RunViewMode.IdlePlan;
         var title = viewMode == RunViewMode.HistoricalRun
             ? (HistoryTitle ?? ResolveHistoryTitle(dto))
-            : (string.IsNullOrWhiteSpace(PresetName) ? "New Plan" : PresetName);
+            : viewMode == RunViewMode.IdlePlan
+                ? (string.IsNullOrWhiteSpace(PresetName) ? "New Plan" : PresetName)
+                : (activeRunTitle ?? ResolveHistoryTitle(dto));
 
         Current = new RunSnapshot(
             state,

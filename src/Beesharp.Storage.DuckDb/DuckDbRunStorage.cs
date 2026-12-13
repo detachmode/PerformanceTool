@@ -188,11 +188,12 @@ public sealed partial class DuckDbRunStorage : IRunStorage
                 ALTER TABLE bees ADD COLUMN IF NOT EXISTS failed_rep INTEGER DEFAULT -1;
                 ALTER TABLE bees ADD COLUMN IF NOT EXISTS step_visits_json VARCHAR;
                 ALTER TABLE bees ADD COLUMN IF NOT EXISTS trace_id VARCHAR;
-                CREATE INDEX IF NOT EXISTS idx_bees_run_seq ON bees(run_id, sequence);
-                CREATE INDEX IF NOT EXISTS idx_bees_run_name ON bees(run_id, bee_name);
-                CREATE INDEX IF NOT EXISTS idx_bees_run_failed ON bees(run_id, is_failed);
-                CREATE INDEX IF NOT EXISTS idx_bees_run_slow ON bees(run_id, is_slow);
-                CREATE INDEX IF NOT EXISTS idx_bees_run_failed_step ON bees(run_id, entry, failed_step);
+                -- Retire legacy secondary ART indexes before any bulk deletes (brain 0088).
+                DROP INDEX IF EXISTS idx_bees_run_seq;
+                DROP INDEX IF EXISTS idx_bees_run_name;
+                DROP INDEX IF EXISTS idx_bees_run_failed;
+                DROP INDEX IF EXISTS idx_bees_run_slow;
+                DROP INDEX IF EXISTS idx_bees_run_failed_step;
 
                 CREATE TABLE IF NOT EXISTS calls (
                     id BIGINT NOT NULL,
@@ -230,8 +231,8 @@ public sealed partial class DuckDbRunStorage : IRunStorage
                 ALTER TABLE calls ADD COLUMN IF NOT EXISTS headers_json VARCHAR;
                 ALTER TABLE calls ADD COLUMN IF NOT EXISTS trace_id VARCHAR;
                 ALTER TABLE calls ADD COLUMN IF NOT EXISTS span_id VARCHAR;
-                CREATE INDEX IF NOT EXISTS idx_calls_run_seq ON calls(run_id, sequence);
-                CREATE INDEX IF NOT EXISTS idx_calls_run_endpoint ON calls(run_id, endpoint);
+                DROP INDEX IF EXISTS idx_calls_run_seq;
+                DROP INDEX IF EXISTS idx_calls_run_endpoint;
 
                 CREATE TABLE IF NOT EXISTS logs (
                     id BIGINT NOT NULL,
@@ -253,11 +254,11 @@ public sealed partial class DuckDbRunStorage : IRunStorage
                 );
                 ALTER TABLE logs ADD COLUMN IF NOT EXISTS step INTEGER DEFAULT 0;
                 ALTER TABLE logs ADD COLUMN IF NOT EXISTS rep INTEGER DEFAULT 0;
-                CREATE INDEX IF NOT EXISTS idx_logs_run_id ON logs(run_id, id);
-                CREATE INDEX IF NOT EXISTS idx_logs_run_seq ON logs(run_id, sequence);
-                CREATE INDEX IF NOT EXISTS idx_logs_run_bee_name ON logs(run_id, bee_name);
-                CREATE INDEX IF NOT EXISTS idx_logs_run_failed ON logs(run_id, is_failed);
-                CREATE INDEX IF NOT EXISTS idx_logs_run_slow ON logs(run_id, is_slow);
+                DROP INDEX IF EXISTS idx_logs_run_id;
+                DROP INDEX IF EXISTS idx_logs_run_seq;
+                DROP INDEX IF EXISTS idx_logs_run_bee_name;
+                DROP INDEX IF EXISTS idx_logs_run_failed;
+                DROP INDEX IF EXISTS idx_logs_run_slow;
 
                 CREATE TABLE IF NOT EXISTS trace_fetches (
                     run_id VARCHAR NOT NULL,
@@ -271,7 +272,7 @@ public sealed partial class DuckDbRunStorage : IRunStorage
                     fetched_utc VARCHAR,
                     truncated BOOLEAN DEFAULT FALSE
                 );
-                CREATE INDEX IF NOT EXISTS idx_trace_fetches_run ON trace_fetches(run_id, trace_id);
+                DROP INDEX IF EXISTS idx_trace_fetches_run;
 
                 CREATE TABLE IF NOT EXISTS trace_spans (
                     run_id VARCHAR NOT NULL,
@@ -287,7 +288,7 @@ public sealed partial class DuckDbRunStorage : IRunStorage
                     status_message VARCHAR,
                     attributes_json VARCHAR
                 );
-                CREATE INDEX IF NOT EXISTS idx_trace_spans_run_trace ON trace_spans(run_id, trace_id);
+                DROP INDEX IF EXISTS idx_trace_spans_run_trace;
 
                 CREATE TABLE IF NOT EXISTS source_blobs (
                     sha256 VARCHAR PRIMARY KEY,
@@ -305,7 +306,7 @@ public sealed partial class DuckDbRunStorage : IRunStorage
                     is_compiled BOOLEAN NOT NULL,
                     PRIMARY KEY (run_id, kind, target_id)
                 );
-                CREATE INDEX IF NOT EXISTS idx_run_sources_run ON run_sources(run_id);
+                DROP INDEX IF EXISTS idx_run_sources_run;
                 """;
             cmd.ExecuteNonQuery();
 
@@ -864,7 +865,8 @@ public sealed partial class DuckDbRunStorage : IRunStorage
                        COALESCE((SELECT COUNT(*) FROM logs l WHERE l.run_id = r.run_id), 0) AS total_logs,
                        COALESCE(r.trimmed_flags, 0) AS trimmed_flags,
                        r.plan_json,
-                       (SELECT COUNT(*) FROM trace_fetches t WHERE t.run_id = r.run_id AND t.status = 'found' AND t.span_count > 0)
+                       (SELECT COUNT(*) FROM trace_fetches t WHERE t.run_id = r.run_id AND t.status = 'found' AND t.span_count > 0),
+                       COALESCE((SELECT COUNT(*) FROM bees a WHERE a.run_id = r.run_id AND a.is_slow = TRUE AND a.is_failed = FALSE), 0) AS slow_bees
                 FROM runs r
                 ORDER BY r.started_utc DESC
                 LIMIT $1;
@@ -887,7 +889,8 @@ public sealed partial class DuckDbRunStorage : IRunStorage
                     reader.IsDBNull(5) ? null : reader.GetString(5),
                     (RunTrimmedFlags)Convert.ToInt32(reader.GetValue(9)),
                     reader.IsDBNull(10) ? null : LoadPlan.SummarizeNameFromJson(reader.GetString(10)),
-                    Convert.ToInt32(reader.GetValue(11))));
+                    Convert.ToInt32(reader.GetValue(11)),
+                    Convert.ToInt32(reader.GetValue(12))));
             }
             return Task.FromResult<IReadOnlyList<StoredRunSummary>>(list);
         }
@@ -2276,7 +2279,8 @@ public sealed partial class DuckDbRunStorage : IRunStorage
                    (SELECT COUNT(*) FROM bees b WHERE b.run_id = r.run_id AND b.is_failed),
                    (SELECT COUNT(*) FROM logs l WHERE l.run_id = r.run_id),
                    r.error,
-                   COALESCE(r.trimmed_flags, 0)
+                   COALESCE(r.trimmed_flags, 0),
+                   (SELECT COUNT(*) FROM bees b WHERE b.run_id = r.run_id AND b.is_slow AND NOT b.is_failed)
             FROM runs r WHERE r.run_id = $1;
             """;
         cmd.Parameters.Add(new DuckDBParameter(targetRunId));
@@ -2292,7 +2296,8 @@ public sealed partial class DuckDbRunStorage : IRunStorage
             Convert.ToInt32(reader.GetValue(6)),
             Convert.ToInt64(reader.GetValue(7)),
             reader.IsDBNull(8) ? null : reader.GetString(8),
-            (RunTrimmedFlags)Convert.ToInt32(reader.GetValue(9)));
+            (RunTrimmedFlags)Convert.ToInt32(reader.GetValue(9)),
+            SlowBees: Convert.ToInt32(reader.GetValue(10)));
     }
 
     private static string EscapeSql(string value) => value.Replace("'", "''");

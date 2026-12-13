@@ -124,3 +124,5 @@ What follows from it: limits, things to keep in mind, follow-up work.
 | [0084](0084-calls-performance.md) | Reusing Calls analysis for completed runs and simulated endpoints | Accepted |
 | [0085](0085-performance-views.md) | 3D camera, timeline, endpoint regressions and load bottlenecks | Implemented |
 | [0086](0086-trace-explorer.md) | Call-level trace exploration and run-scoped comparison links | Implemented |
+| [0087](0087-button-hierarchy-and-active-rows.md) | Unified button hierarchy (bee yellow primary, emerald execute, dark slate secondary) and inset rounded active-row indicators | Accepted, implemented |
+| [0088](0088-retention-and-network-events.md) | DuckDB bulk deletions and optional HTTP network events | Implemented |
