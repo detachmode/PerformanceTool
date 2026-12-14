@@ -126,21 +126,29 @@
         var failed = s.Scenarios.Sum(x => x.Failed);
         var slow = s.Scenarios.Sum(x => x.SlowBees);
         <section class="run-metrics" aria-label="Run summary">
+            @if (Sim.IsRunning)
+            {
+                <div class="run-metrics-actions">
+                    <RunControls Paused="s.Paused" Disabled="@(s.Shutdown?.IsRunning == true)" />
+                </div>
+            }
             <div class="run-clock">
                 <small>Elapsed</small>
                 <strong>@Format.Time(s.Elapsed) <em>/ @Format.Time(plan.DurationSeconds)</em></strong>
                 <progress aria-label="Run progress" max="@Math.Max(1, plan.DurationSeconds)" value="@((int)s.Elapsed)"></progress>
             </div>
-            <button type="button" @onclick="() => Logs.Show()" title="Open logs">
-                <small>In flight</small><strong>@Format.Num(s.Scenarios.Sum(x => x.InFlight))</strong>
-            </button>
-            <div><small>Bees/min</small><strong>@rate <em>/ @Format.Num(totalPlanRate)</em></strong></div>
-            <button type="button" @onclick="() => Logs.Show(null, null, BeeShow.Failed)" title="Open failed bee logs">
-                <small>Failed</small><strong class="@(failed > 0 ? "bad" : "")">@Format.Num(failed)</strong>
-            </button>
-            <button type="button" @onclick="() => Logs.Show(null, null, BeeShow.Slow)" title="Open slow bee logs">
-                <small>Slow</small><strong class="@(slow > 0 ? "warn" : "")">@Format.Num(slow)</strong>
-            </button>
+            <div class="run-metrics-stats">
+                <button type="button" @onclick="() => Logs.Show()" title="Open logs">
+                    <small>In flight</small><strong>@Format.Num(s.Scenarios.Sum(x => x.InFlight))</strong>
+                </button>
+                <div><small>Bees/min</small><strong>@rate <em>/ @Format.Num(totalPlanRate)</em></strong></div>
+                <button type="button" @onclick="() => Logs.Show(null, null, BeeShow.Failed)" title="Open failed bee logs">
+                    <small>Failed</small><strong class="@(failed > 0 ? "bad" : "")">@Format.Num(failed)</strong>
+                </button>
+                <button type="button" @onclick="() => Logs.Show(null, null, BeeShow.Slow)" title="Open slow bee logs">
+                    <small>Slow</small><strong class="@(slow > 0 ? "warn" : "")">@Format.Num(slow)</strong>
+                </button>
+            </div>
         </section>
     }
     else

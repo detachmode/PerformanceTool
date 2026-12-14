@@ -8,9 +8,10 @@
 @{
     var address = Nav.ToBaseRelativePath(Nav.Uri);
     var scenario = ScenarioLink.IndexOf(address).HasValue;
+    var onOverview = address.StartsWith("overview", StringComparison.OrdinalIgnoreCase);
     var run = Sim.Current;
 }
-@if (!address.StartsWith("plans/edit", StringComparison.OrdinalIgnoreCase) && (!run.IsIdlePlan || !address.StartsWith("overview", StringComparison.OrdinalIgnoreCase)))
+@if (!address.StartsWith("plans/edit", StringComparison.OrdinalIgnoreCase) && (!run.IsIdlePlan || !onOverview))
 {
     <section class="run-context" aria-label="Run navigation and controls">
         <nav class="nav" aria-label="Run views">
@@ -19,7 +20,7 @@
             <NavLink class="nav-item" href="logs" @onclick="Assistant.CloseIfMobileAsync"><AppIcon Name="logs" Size="16" />Logs</NavLink>
             <NavLink class="nav-item" href="environment" @onclick="Assistant.CloseIfMobileAsync"><AppIcon Name="runtime" Size="16" />Runtime data</NavLink>
         </nav>
-        @if (Sim.IsRunning)
+        @if (Sim.IsRunning && !onOverview)
         {
             <RunControls Paused="run.Paused" Disabled="@(run.Shutdown?.IsRunning == true)" />
         }
