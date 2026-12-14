@@ -2,6 +2,14 @@
 
 All notable changes to Beesharp are documented here.
 
+## v0.3.6 — 2026-12-14
+
+### Trace Explorer, Historical Run Navigation, Parameter Editor & Duration Picker
+- **Trace explorer & search (brain 0089):** Wait/delay-only steps stay neutral instead of showing as slow, each service keeps a distinct colour, selected bees offer step isolation to jump straight to slow steps, and Go-to search supports direct trace ID lookup.
+- **Historical runs during live runs (brain 0090):** Opening a historical run while another run is active keeps the historical result selected through pause, resume, tab changes and stop, with a prominent **View live** shortcut in the header and Runs page.
+- **Calls overview & Environment cloning:** Promoted the Calls p50/p95 overview navigation above endpoint filters, added a **Clone** button to Environments (with unique copy naming and safe direct-visit loading), and added a delay-only step to the Aspire tracing example.
+- **Scenario descriptions & parameter editor (brains 0091–0093):** Added Markdown scenario descriptions (`WithDescription` / `Description`) shown in the editor and run inspector, `[Advanced]` and `Display(GroupName = ...)` parameter sections, unified form input/select styling, and `TimeSpan` / `TimeSpan?` controls with unit selection, `[Range]` bounds, and a custom popover stopwatch `DurationPicker`.
+
 ## v0.3.5 — 2026-12-13
 
 ### DuckDB retention, network tracing and workspace updates
