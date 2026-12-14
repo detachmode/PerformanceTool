@@ -291,7 +291,7 @@
         <div class="bp-tabs" role="tablist" aria-label="Bee view">
             @if (Steps.Any)
             {
-                <button type="button" role="tab" class="bp-tab @(ShownTab() == BeeTab.Steps ? "on" : "")" aria-selected="@Aria.Bool(ShownTab() == BeeTab.Steps)" @onclick="() => SetTab(BeeTab.Steps)"><AppIcon Name="steps" Size="16" /> Steps<span class="n">@Steps.Count</span></button>
+                <button type="button" role="tab" class="bp-tab @(ShownTab() == BeeTab.Steps ? "on" : "")" aria-selected="@Aria.Bool(ShownTab() == BeeTab.Steps)" @onclick="() => SetTab(BeeTab.Steps)">Steps<span class="n">@Steps.Count</span></button>
             }
             <button type="button" role="tab" class="bp-tab @(ShownTab() == BeeTab.Logs ? "on" : "")" aria-selected="@Aria.Bool(ShownTab() == BeeTab.Logs)" @onclick="() => SetTab(BeeTab.Logs)"><text>Logs</text>@if (hasDetail) { <span class="n">@LogCount()</span> }</button>
             <button type="button" role="tab" class="bp-tab @(ShownTab() == BeeTab.Calls ? "on" : "")" aria-selected="@Aria.Bool(ShownTab() == BeeTab.Calls)" @onclick="() => SetTab(BeeTab.Calls)"><text>Calls</text>@if (hasDetail) { <span class="n">@CallCount()</span> }</button>
