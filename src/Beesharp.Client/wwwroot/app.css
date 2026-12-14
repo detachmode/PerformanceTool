@@ -3302,6 +3302,9 @@ html.phone .cmp-y-head, html.phone .cmp-y-cell { max-width: 145px; }
 .tx-tools,.tx-tools form:not(.top-goto),.tx-inspect { display:flex; flex-wrap:wrap; gap:.6rem 1rem; align-items:center }
 .tx-tools { margin-bottom:.85rem }
 .tx-tools h2 { margin:0 auto 0 0; font-size:1.28rem }
+.tx-controls .tx-jump { color:var(--slow) }
+.tx-time strong { display:block; font-size:.72rem }
+.tx-label small { overflow:hidden; text-overflow:ellipsis }
 .tx-controls { gap:.55rem .85rem }
 .tx-field { display:inline-flex; gap:.45rem; align-items:center; color:var(--muted); font-size:.8rem }
 .tx-back-btn { border:1px solid var(--border) }
@@ -3323,7 +3326,7 @@ html.phone .cmp-y-head, html.phone .cmp-y-cell { max-width: 145px; }
 .tx-item:focus-visible { outline:2px solid var(--inspect); outline-offset:-2px }
 .tx-row.picked { position:relative; background:color-mix(in srgb, var(--inspect) 9%, transparent) }
 .tx-row.picked::before { content:""; position:absolute; left:3px; top:6px; bottom:6px; width:3px; border-radius:99px; background:var(--inspect); pointer-events:none }
-.tx-name { position:relative; display:flex; align-items:center; gap:.28rem; min-width:0; overflow:hidden }
+.tx-name { padding-left:calc(var(--depth) * 12px); position:relative; display:flex; align-items:center; gap:.28rem; min-width:0; overflow:hidden }
 .tx-caret { flex:none; width:1.5rem; height:1.5rem; display:inline-grid; place-items:center; padding:0; border:none; border-radius:5px; background:transparent; color:var(--muted); cursor:pointer }
 .tx-caret:hover,.tx-caret:focus-visible { background:rgba(255,255,255,.1); color:var(--title) }
 .tx-caret-gap { flex:none; width:1.5rem }
@@ -3370,7 +3373,13 @@ html.phone .cmp-y-head, html.phone .cmp-y-cell { max-width: 145px; }
 .tx-track i.has-slow { box-shadow:inset 0 0 0 1.5px var(--slow), 0 0 0 1px rgba(251,191,36,.35); background:color-mix(in srgb, var(--slow) 26%, var(--t)) }
 .tx-track i.has-fail { box-shadow:inset 0 0 0 1.5px var(--failed), 0 0 0 1px rgba(240,82,82,.4); background:color-mix(in srgb, var(--failed) 28%, var(--t)) }
 @media(max-width:700px) {
-    .tx-row { grid-template-columns:40% 1fr 4.5rem; gap:.35rem; padding:.42rem .45rem; font-size:.75rem }
+    .tx-name { padding-left:calc(var(--depth) * 5px); gap:.15rem }
+    .tx-caret,.tx-caret-gap { width:1.1rem }
+    .tx-controls .tx-field:has(select) { width:100% }
+    .tx-controls .tx-field select { flex:1; min-width:0; max-width:none }
+    .tx-controls .top-goto { min-width:0; flex:1 }
+    .tx-controls .top-goto-in { min-width:0; flex:1 }
+    .tx-row { grid-template-columns:43% 1fr 4.5rem; gap:.35rem; padding:.42rem .45rem; font-size:.75rem }
     .tx-tools,.tx-inspect { gap:.45rem; font-size:.76rem }
     .tx-tools h2 { font-size:1rem }
     .tx-inspect { padding:.55rem }

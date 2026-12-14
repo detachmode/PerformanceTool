@@ -211,3 +211,4 @@ Everything that shows data is clickable, inspectable, filterable and isolatable.
 - [x] Browse saved traces by run, bee, trace ID and selection reason (0086).
 - [x] Check DuckDB usage after checkpoint before trimming and retire secondary bulk-table indexes (0088).
 - [x] Optional network milestones on sampled HTTP call spans (0088).
+- [x] Find a trace by ID, isolate step visits and distinguish slow downstream work from deliberate waits (0089).

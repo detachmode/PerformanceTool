@@ -25,27 +25,45 @@
                 }
             </select>
         </label>
+        <label class="tx-field" for="trace-query">Bee # or trace ID</label>
         <form class="top-goto @BeeLookupClass()" @onsubmit="OpenBeeFromInputAsync" @onsubmit:preventDefault>
             <svg class="top-goto-ico" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
-            <input type="text"
-                   inputmode="numeric"
+            <input id="trace-query" type="text"
+                   spellcheck="false"
                    class="top-goto-in"
                    value="@beeQuery"
                    @oninput="OnBeeQueryInput"
-                   placeholder="Go to bee #"
-                   aria-label="Open bee number"
+                   placeholder="Bee # or trace ID"
+                   aria-label="Open bee number or trace ID"
                    aria-invalid="@Aria.Bool(beeLookupState == BeeLookupState.NotFound)"
-                   title="Open any bee's trace (e.g. 6, #6, or B6)" />
+                   title="Enter a bee number or paste a 32-character trace ID" />
             @if (!string.IsNullOrEmpty(beeLookupText))
             {
                 <span class="top-goto-hint @BeeLookupClass()" role="status">@beeLookupText</span>
             }
-            <button type="submit" class="top-goto-btn" disabled="@(busy || !TryParseBee(beeQuery, out _) || beeLookupState == BeeLookupState.NotFound)" title="Open bee trace">Go</button>
+            <button type="submit" class="top-goto-btn" disabled="@(busy || (TraceKey is null && !TryParseBee(beeQuery, out _)) || beeLookupState == BeeLookupState.NotFound)" title="Open bee trace">Go</button>
         </form>
+        @if (selected != null && steps.Count > 0)
+        {
+            <label class="tx-field">Step
+                <select aria-label="Isolate step" value="@StepSelection" @onchange="e => ChooseStep(e.Value?.ToString())">
+                    <option value="">All steps</option>
+                    @if (StepSelection == "branch") { <option value="branch" disabled>Focused branch</option> }
+                    @foreach (var step in steps)
+                    {
+                        <option value="@step.SpanId">@StepLabel(step)</option>
+                    }
+                </select>
+            </label>
+            @if (NextSlowStep() is { } next)
+            {
+                <button class="btn ghost small tx-jump" title="Isolate @next.Name" @onclick="() => ChooseStep(next.SpanId)">@(StepSelection == "" ? "Show slow step" : "Next slow step") →</button>
+            }
+        }
     </div>
     @if (run != null && stored.Count > 0)
     {
-        <details class="tx-saved" open>
+        <details class="tx-saved" open="@(BeeNumber is null && TraceId is null)">
             <summary>Stored in Beesharp <b>@stored.Count</b></summary>
             <input type="search" aria-label="Filter stored traces" placeholder="Find bee, trace ID or reason…" @bind="filter" @bind:event="oninput" />
             <div class="tx-results">
@@ -75,6 +93,7 @@
     {
         <div class="tx-tools muted">
             <strong>B@(bee) · @rows.Count spans · @Ms(end - start)</strong>
+            <span title="Bee and step time can include intentional delays">▬ Bee / step</span>
             <span style="color:var(--good)">● Fast</span>
             <span style="color:var(--slow)">● Slow</span>
             <span style="color:var(--failed)">● Failed</span>
@@ -82,7 +101,7 @@
         </div>
         @if (trace.Note != null) { <p class="muted">@trace.Note</p> }
         <div class="tx-inspect">
-            <div><b style="color:@Color(selected)">@selected.Service</b> · @selected.Name @selected.HttpStatus</div>
+            <div><b style="color:@ServiceColor(selected)">@selected.Service</b> · @selected.Name @selected.HttpStatus</div>
             <span>Start <b>+@Ms(selected.StartOffsetMs)</b></span>
             <span>Duration <b>@Ms(selected.DurationMs)</b></span>
             <span title="Time outside direct child spans">Self <b>@Ms(selected.SelfMs)</b></span>
@@ -121,7 +140,7 @@
                     var subtreeCollapsed = hasChildren && tree.HasCollapsedInSubtree(s.SpanId, collapsed);
                     var ownSpeed = TraceTree.ClassifySpeed(s);
                     var childWorst = hasChildren ? tree.DescendantWorstSpeed(s.SpanId) : SpanSpeed.Fast;
-                    var childAlert = childWorst > ownSpeed ? childWorst : SpanSpeed.Fast;
+                    var childAlert = childWorst > SpanSpeed.Fast && childWorst > ownSpeed ? childWorst : SpanSpeed.Fast;
                     var childAlertCss = childAlert == SpanSpeed.Failed ? "has-fail" : childAlert == SpanSpeed.Slow ? "has-slow" : "";
                     var childAlertTip = childAlert == SpanSpeed.Failed ? "Contains a failed child span" : childAlert == SpanSpeed.Slow ? "Contains a slow child span" : null;
                     <div class="tx-row tx-item @(selected == s ? "picked" : "")"
@@ -133,7 +152,7 @@
                          @onmouseenter="e => OnHover(s, e)"
                          @onmousemove="e => OnHoverMove(s, e)"
                          @onmouseleave="() => OnLeave(s)">
-                        <div class="tx-name" style="padding-left:@(Math.Min(8, s.Depth - minDepth) * 12)px">
+                        <div class="tx-name" style="--depth:@Math.Min(8, s.Depth - minDepth)">
                             @if (hasChildren)
                             {
                                 <button type="button" class="tx-caret @(isCollapsed ? "collapsed" : "")" aria-expanded="@Aria.Bool(!isCollapsed)" aria-label="@(isCollapsed ? "Expand span" : "Collapse span")" @onclick="() => ToggleOne(s.SpanId)" @onclick:stopPropagation="true">
@@ -153,7 +172,7 @@
                             {
                                 <span class="tx-caret-gap" aria-hidden="true"></span>
                             }
-                            <span class="tx-label"><small style="color:@Color(s)">@(s.IsError ? "Error · " : "")@s.Service</small><span>@s.Name</span></span>
+                            <span class="tx-label"><small style="color:@ServiceColor(s)">● @s.Service</small><span>@s.Name</span></span>
                             @if (isCollapsed)
                             {
                                 <span class="tx-hidden-count mono @childAlertCss" title="@(childAlertTip is not null ? $"{hiddenCount} hidden · {childAlertTip}" : $"{hiddenCount} hidden child {(hiddenCount == 1 ? "span" : "spans")}")">+@hiddenCount</span>
@@ -189,7 +208,13 @@
                             </span>
                         </div>
                         <span class="tx-track"><i data-span-bar="@s.SpanId" class="@childAlertCss" style="@Bar(s)" title="@childAlertTip"></i></span>
-                        <span>@Ms(s.DurationMs)</span>
+                        <span class="tx-time">
+                            @if (ownSpeed is SpanSpeed.Slow or SpanSpeed.Failed)
+                            {
+                                <strong style="color:@Color(s)">@ownSpeed</strong>
+                            }
+                            @Ms(s.DurationMs)
+                        </span>
                     </div>
                 }
             </div>
@@ -201,7 +226,7 @@
             <div class="tx-popover @(placeAbove ? "above" : "below")" style="@PopoverStyle(placeAbove)" role="tooltip">
                 <div class="tx-pop-body">
                     <div class="tx-pop-head">
-                        <span class="tx-pop-svc" style="color:@Color(h)">● @h.Service</span>
+                        <span class="tx-pop-svc" style="color:@ServiceColor(h)">● @h.Service</span>
                         @if (!string.IsNullOrEmpty(h.Kind)) { <span class="tx-pop-chip">@h.Kind</span> }
                         @if (h.HttpStatus is { } status) { <span class="tx-pop-chip @(status >= 400 || h.IsError ? "bad" : "")">HTTP @status</span> }
                     </div>
@@ -242,6 +267,8 @@
     [SupplyParameterFromQuery(Name = "bee")] public int? BeeNumber { get; set; }
     [SupplyParameterFromQuery(Name = "branch")] public string? Branch { get; set; }
     [SupplyParameterFromQuery(Name = "span")] public string? Span { get; set; }
+    [SupplyParameterFromQuery(Name = "traceId")] public string? TraceId { get; set; }
+    private string? TraceKey => TraceAnalytics.ParseKey(beeQuery)?.TraceId;
     private string? run, message, lastBranch;
     private int bee, minDepth;
     private string beeQuery = "";
@@ -269,6 +296,46 @@
     private CancellationTokenSource? hoverDelayCts;
     private List<TraceSpanViewDto> rows = [];
     private TraceTree tree = new([]);
+    private List<TraceSpanViewDto> steps = [];
+    private readonly Dictionary<string, SpanSpeed> stepSpeeds = new();
+    private readonly Dictionary<string, string> serviceColors = new(StringComparer.Ordinal);
+
+    private string StepSelection => string.IsNullOrEmpty(Branch) ? "" : stepSpeeds.ContainsKey(Branch) ? Branch : "branch";
+    private Task ChooseStep(string? id) => string.IsNullOrEmpty(id) ? Go(run, bee) : FocusBranch(id);
+
+    private string StepLabel(TraceSpanViewDto step)
+    {
+        var speed = stepSpeeds[step.SpanId];
+        var prefix = speed is SpanSpeed.Failed or SpanSpeed.Slow ? $"{speed} · " : "";
+        return $"{prefix}{step.Name} · {Ms(step.DurationMs)}";
+    }
+
+    private TraceSpanViewDto? NextSlowStep()
+    {
+        var current = steps.FindIndex(s => s.SpanId == Branch);
+        return steps.Skip(current + 1).Concat(steps.Take(Math.Max(0, current)))
+            .FirstOrDefault(s => stepSpeeds[s.SpanId] == SpanSpeed.Slow);
+    }
+
+    private string ServiceColor(TraceSpanViewDto span) => serviceColors[span.Service];
+
+    private void IndexTrace(IReadOnlyList<TraceSpanViewDto> spans)
+    {
+        // Keep the entire bee's step choices and service colours while focusing a branch.
+        var fullTree = new TraceTree(spans);
+        steps = spans.Where(TraceTree.IsStep).ToList();
+        stepSpeeds.Clear();
+        foreach (var step in steps)
+            stepSpeeds[step.SpanId] = step.IsError ? SpanSpeed.Failed : fullTree.DescendantWorstSpeed(step.SpanId);
+
+        serviceColors.Clear();
+        string[] palette = ["#93c5fd", "#c4a4ff", "#67e8e4", "#f0a8e8", "#a5b4fc"];
+        foreach (var service in spans.Select(s => s.Service).Distinct(StringComparer.Ordinal))
+        {
+            var i = serviceColors.Count;
+            serviceColors[service] = i < palette.Length ? palette[i] : $"hsl({175 + i * 47 % 150} 80% 78%)";
+        }
+    }
     private readonly HashSet<string> collapsed = new(StringComparer.Ordinal);
     private readonly Stack<string?> branchStack = new();
     private CancellationTokenSource? loading;
@@ -333,15 +400,29 @@
                 indexReady = true;
             }
             bee = BeeNumber ?? (stored.FirstOrDefault()?.Sequence + 1 ?? 1);
-            if (BeeNumber is { } bn) beeQuery = bn.ToString(System.Globalization.CultureInfo.InvariantCulture);
-            else if (string.IsNullOrWhiteSpace(beeQuery) && stored.Count > 0) beeQuery = bee.ToString(System.Globalization.CultureInfo.InvariantCulture);
-            if (BeeNumber is null && stored.Count == 0) { trace = null; return; }
-            if (trace?.RunId != id || trace.Sequence != bee - 1 || !trace.Found)
+            beeLookupState = BeeLookupState.None;
+            beeLookupText = null;
+            beeQuery = TraceId ?? (BeeNumber != null || stored.Count > 0 ? bee.ToString(System.Globalization.CultureInfo.InvariantCulture) : "");
+            if (beeQuery.Length == 0) { trace = null; return; }
+            var traceKey = TraceKey;
+            if (TraceId != null && traceKey == null) { message = "Enter a 32-character hexadecimal trace ID."; return; }
+            var saved = traceKey != null
+                ? stored.FirstOrDefault(t => string.Equals(t.TraceId, traceKey, StringComparison.OrdinalIgnoreCase))
+                : stored.FirstOrDefault(t => t.Sequence + 1 == bee);
+            if (saved != null) bee = saved.Sequence + 1;
+            if (trace?.RunId != id || !trace.Found || (traceKey != null ? trace.TraceId != traceKey : trace.Sequence != bee - 1))
             {
-                var lookup = stored.Any(t => t.Sequence + 1 == bee) ? "" : "&lookup=true";
-                var response = await Http.GetFromJsonAsync<TraceViewDto>($"{path}/B{bee}?maxSpans=500{lookup}", ct);
+                var lookup = saved == null ? "&lookup=true" : "";
+                var key = traceKey ?? $"B{bee}";
+                var response = await Http.GetFromJsonAsync<TraceViewDto>($"{path}/{key}?maxSpans=500{lookup}", ct);
                 ct.ThrowIfCancellationRequested();
                 trace = response;
+                if (trace?.Found == true) IndexTrace(trace.Spans);
+            }
+            if (traceKey != null)
+            {
+                if (trace?.Sequence is not int seq) { message = "Trace ID not found in this run."; return; }
+                bee = seq + 1;
             }
             if (trace?.Found != true || trace.Spans.Count == 0)
             {
@@ -361,7 +442,7 @@
             LayoutRows();
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
-        catch (HttpRequestException ex) when (ex.StatusCode == System.Net.HttpStatusCode.NotFound) { message = "Bee or run unavailable. Choose another bee."; }
+        catch (HttpRequestException ex) when (ex.StatusCode == System.Net.HttpStatusCode.NotFound) { message = TraceId != null ? "Trace ID not found in this run." : "Bee or run unavailable. Choose another bee."; }
         catch (Exception) { message = "Could not load traces. Check the connection and try again."; }
         finally { if (!ct.IsCancellationRequested) busy = false; }
     }
@@ -523,6 +604,14 @@
             return;
         }
 
+        if (TraceKey is { } key)
+        {
+            var match = stored.FirstOrDefault(t => string.Equals(t.TraceId, key, StringComparison.OrdinalIgnoreCase));
+            beeLookupState = match is null ? BeeLookupState.None : BeeLookupState.Found;
+            beeLookupText = match is null ? "Trace ID" : $"✓ B{match.Sequence + 1}";
+            return;
+        }
+
         if (!TryParseBee(beeQuery, out var n))
         {
             beeLookupState = BeeLookupState.NotFound;
@@ -592,6 +681,12 @@
 
     private Task OpenBeeFromInputAsync()
     {
+        if (TraceKey is { } key && run != null)
+        {
+            branchStack.Clear();
+            Nav.NavigateTo($"traces?run={Uri.EscapeDataString(run)}&traceId={key}");
+            return Task.CompletedTask;
+        }
         if (!TryParseBee(beeQuery, out var n)) return Task.CompletedTask;
         CancelBeeLookup();
         beeLookupState = BeeLookupState.None;

@@ -110,6 +110,24 @@ public class TraceTreeTests
     }
 
     [Fact]
+    public void Long_waits_are_neutral_but_call_and_failure_alerts_survive()
+    {
+        var actor = Span("actor", 0, 900, .5) with { Attributes = new Dictionary<string, string> { ["beesharp.actor.number"] = "1" } };
+        var wait = Span("delay", 1, 900, .5) with { Attributes = new Dictionary<string, string> { ["beesharp.step.number"] = "1" } };
+        var tree = new TraceTree([actor, wait]);
+
+        Assert.Equal(SpanSpeed.Neutral, TraceTree.ClassifySpeed(actor));
+        Assert.Equal("var(--muted)", TraceTree.SpeedColor(wait));
+        Assert.Equal(SpanSpeed.Fast, tree.DescendantWorstSpeed("actor"));
+        Assert.Equal(SpanSpeed.Failed, TraceTree.ClassifySpeed(wait with { IsError = true }));
+
+        var call = Span("request", 2, 300) with { Kind = "client" };
+        tree = new TraceTree([actor, wait, call]);
+        Assert.Equal(SpanSpeed.Slow, tree.DescendantWorstSpeed("delay"));
+        Assert.Equal(SpanSpeed.Slow, tree.DescendantWorstSpeed("actor"));
+    }
+
+    [Fact]
     public void SpeedColor_maps_fast_slow_and_failed_spans()
     {
         var fast = Span("fast", 0, selfMs: 12, share: 0.05);

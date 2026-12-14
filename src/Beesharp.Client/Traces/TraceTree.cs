@@ -3,6 +3,7 @@ namespace Beesharp.Client.Traces;
 /// <summary>Speed outcome of a single trace span.</summary>
 public enum SpanSpeed
 {
+    Neutral,
     Fast,
     Slow,
     Failed
@@ -150,10 +151,15 @@ public sealed class TraceTree
         }
     }
 
-    /// <summary>Classifies a span as Failed, Slow or Fast.</summary>
+    public static bool IsStep(TraceSpanViewDto span) =>
+        span.Attributes is { } tags && (tags.ContainsKey("beesharp.step.number") || tags.ContainsKey("beesharp.step.name"));
+
+    /// <summary>Actor and step self time includes intentional waits. Only their descendants indicate slowness.</summary>
     public static SpanSpeed ClassifySpeed(TraceSpanViewDto span)
     {
         if (span.IsError) return SpanSpeed.Failed;
+        if (IsStep(span) || span.Attributes?.ContainsKey("beesharp.actor.number") == true)
+            return SpanSpeed.Neutral;
         if (span.SelfMs >= SlowAbsoluteSelfMs || (span.SelfMs >= SlowMinSelfMs && span.Share >= SlowShareThreshold))
             return SpanSpeed.Slow;
         return SpanSpeed.Fast;
@@ -162,6 +168,7 @@ public sealed class TraceTree
     /// <summary>CSS colour token for a span based on its speed (fast = green, slow = amber, failed = red).</summary>
     public static string SpeedColor(TraceSpanViewDto span) => ClassifySpeed(span) switch
     {
+        SpanSpeed.Neutral => "var(--muted)",
         SpanSpeed.Failed => "var(--failed)",
         SpanSpeed.Slow => "var(--slow)",
         _ => span.SelfMs >= SlowMinSelfMs && span.Share >= WarmShareThreshold ? "var(--g2)" : "var(--good)"

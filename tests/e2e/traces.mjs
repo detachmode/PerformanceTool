@@ -23,6 +23,29 @@ try {
         await page.getByRole('button', { name: '← Back' }).click();
         await rows.first().waitFor();
         assert.equal(await rows.count(), count);
+        const saved = page.locator('.tx-entry[aria-pressed=true] code');
+        if (await saved.count()) {
+            const traceId = await saved.textContent();
+            const query = page.locator('#trace-query');
+            await query.fill(traceId.toUpperCase());
+            await query.press('Enter');
+            await page.waitForURL(url => url.searchParams.get('traceId') === traceId.toLowerCase());
+            await rows.first().waitFor();
+            assert.equal(await rows.count(), count);
+        }
+        const steps = page.getByLabel('Isolate step');
+        if (await steps.count()) {
+            const stepId = await steps.locator('option').nth(1).getAttribute('value');
+            const step = rows.filter({ has: page.locator(`[data-span-bar="${stepId}"]`) });
+            const color = await step.locator('small').evaluate(el => el.style.color);
+            await steps.selectOption({ index: 1 });
+            await page.waitForURL(/branch=/);
+            assert(await rows.count() < count);
+            assert.equal(await rows.first().locator('small').evaluate(el => el.style.color), color);
+            await steps.selectOption('');
+            await page.waitForURL(url => !url.searchParams.has('branch'));
+            assert.equal(await rows.count(), count);
+        }
         assert.deepEqual(errors, []);
         await page.close();
     }

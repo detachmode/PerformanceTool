@@ -76,7 +76,7 @@
                     <button type="button" class="icon-btn top-goto-trigger @(gotoOpen ? "on" : "")"
                             @onclick="ToggleGoto"
                             aria-haspopup="dialog" aria-expanded="@Aria.Bool(gotoOpen)"
-                            aria-label="Go to bee" title="Go to bee #">
+                            aria-label="Go to bee" title="Go to bee or trace ID">
                         <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
                     </button>
                     @if (gotoOpen)
@@ -446,19 +446,19 @@
         <svg class="top-goto-ico" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
         <input @ref="gotoInput"
                type="text"
-               inputmode="numeric"
+               spellcheck="false"
                class="top-goto-in"
                value="@gotoText"
                @oninput="OnGotoInput"
-               placeholder="Go to bee #"
-               aria-label="Go to bee number"
+               placeholder="Bee # or trace ID"
+               aria-label="Go to bee number or trace ID"
                aria-invalid="@Aria.Bool(gotoInvalid)"
-               title="@(gotoError ?? "Jump to any bee in the current run (e.g. 42, #42, or B42)")" />
+               title="@(gotoError ?? "Enter a bee number or paste a trace ID for the current run")" />
         @if (!string.IsNullOrEmpty(gotoHint))
         {
             <span class="top-goto-hint @GotoCss()" role="status">@gotoHint</span>
         }
-        <button type="submit" class="top-goto-btn" disabled="@(!gotoFound)" title="Jump to bee">Go</button>
+        <button type="submit" class="top-goto-btn" disabled="@(!gotoFound)" title="Open bee or trace">Go</button>
     </form>;
 
     private void OnGotoInput(ChangeEventArgs e)
@@ -470,6 +470,13 @@
         gotoInvalid = false;
 
         if (string.IsNullOrWhiteSpace(gotoText)) return;
+        if (TraceAnalytics.ParseKey(gotoText)?.TraceId != null)
+        {
+            gotoFound = !DataMode.IsFakeMode && !string.IsNullOrEmpty(ApiRun.CurrentRunId);
+            gotoInvalid = !gotoFound;
+            gotoHint = gotoFound ? "Trace ID" : "No server run";
+            return;
+        }
 
         var raw = gotoText.AsSpan().Trim();
         if (raw.StartsWith("bee", StringComparison.OrdinalIgnoreCase)) raw = raw[3..].TrimStart();
@@ -519,6 +526,12 @@
 
     private async Task GoToBeeAsync()
     {
+        if (TraceAnalytics.ParseKey(gotoText)?.TraceId is { } id)
+        {
+            if (DataMode.IsFakeMode || string.IsNullOrEmpty(ApiRun.CurrentRunId)) return;
+            await OpenSearchResultAsync($"traces?run={Uri.EscapeDataString(ApiRun.CurrentRunId)}&traceId={id}");
+            return;
+        }
         var raw = gotoText.AsSpan().Trim();
         if (raw.IsEmpty) return;
         if (raw.StartsWith("bee", StringComparison.OrdinalIgnoreCase)) raw = raw[3..].TrimStart();
@@ -539,6 +552,11 @@
             return;
         }
 
+        await OpenSearchResultAsync(ScenarioLink.Href(targetEntry, new ScenarioFilter(Bee: seq)));
+    }
+
+    private async Task OpenSearchResultAsync(string url)
+    {
         gotoError = null;
         gotoHint = null;
         gotoFound = false;
@@ -549,7 +567,7 @@
         moreOpen = false;
         modeMenuOpen = false;
         await Asst.CloseIfMobileAsync();
-        Nav.NavigateTo(ScenarioLink.Href(targetEntry, new ScenarioFilter(Bee: seq)));
+        Nav.NavigateTo(url);
     }
 
     private void OnChanged()
