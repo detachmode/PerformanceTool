@@ -1972,10 +1972,12 @@ button.step-now.bad:hover { text-decoration: underline; text-underline-offset: 3
 .cl-ep-sort { padding: .15rem .4rem; font-size: .74rem; background-color: transparent; border-color: transparent; color: var(--muted); }
 .cl-ep-sort:hover, .cl-ep-sort:focus { border-color: var(--border); background-color: var(--panel); color: var(--text); }
 
-.cl-overview-pin { flex:none; padding:.75rem .75rem 0 }
-.cl-overview-nav { display:flex; align-items:center; gap:.6rem; width:100%; min-height:44px; padding:.55rem .75rem; font-size:.94rem; font-weight:650; text-align:left; color:var(--title); background:var(--panel2); border:1px solid var(--border); border-radius:var(--radius-sm); cursor:pointer }
-.cl-overview-nav:hover { border-color:var(--inspect) }
-.cl-overview-nav.on { color:var(--inspect); background:color-mix(in srgb,var(--inspect) 12%,var(--panel)); border-color:color-mix(in srgb,var(--inspect) 40%,transparent) }
+.cl-overview-pin { flex:none; padding:.6rem .75rem 0 }
+.cl-overview-nav { display:flex; align-items:center; gap:.5rem; width:100%; min-height:36px; padding:.4rem .65rem; font-size:.84rem; font-weight:600; text-align:left; color:var(--text); background:var(--panel); border:1px solid var(--border); border-radius:var(--field-radius); cursor:pointer; transition:background-color .12s, border-color .12s, color .12s }
+.cl-overview-nav:hover { background:var(--panel2); border-color:rgba(204,204,220,.24); color:var(--title) }
+.cl-overview-nav.on { color:var(--title); background:var(--selected); border-color:rgba(255,255,255,.16) }
+.cl-overview-nav:focus-visible { outline:2px solid var(--inspect); outline-offset:1px }
+html.phone .cl-overview-nav { min-height:44px }
 .cl-overview-back { display:inline-flex; align-items:center; gap:.35rem; min-height:44px; padding:0 .4rem; border:0; background:none; color:var(--inspect); font-size:.9rem; font-weight:600; cursor:pointer }
 .cl-head-title:has(.cl-overview-back) { align-items:center }
 .cl-head-title .endpoint-picker { overflow-wrap:anywhere; max-width:100% }
