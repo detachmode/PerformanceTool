@@ -4,7 +4,7 @@
 @inject DataModeState Mode
 @inject NavigationManager Nav
 
-@if (Sim.IsRunning || (!Mode.IsFakeMode && Api.IsLiveRunActive))
+@if (Sim.HasActiveRun)
 {
     var viewingHistory = !Mode.IsFakeMode && Api.IsViewingHistory;
     var run = Sim.Current;
@@ -15,10 +15,14 @@
     var runTitle = viewingHistory ? (Api.LiveTitle ?? "Live run") : run.DisplayTitle;
     var runId = viewingHistory ? Api.LiveRunId : Api.CurrentRunId;
     var title = Mode.IsFakeMode ? runTitle : $"{runTitle} · {runId}";
-    <button type="button" class="active-run @(paused ? "paused" : "")" @onclick="GoToLive"
+    <button type="button" class="active-run @(viewingHistory ? "background-run" : "") @(paused ? "paused" : "")" @onclick="GoToLive"
             title="@(viewingHistory ? $"Back to live run ({title})" : title)"
-            aria-label="@($"{state} · {title} · {Format.Time(elapsed)}")">
+            aria-label="@($"View live run · {state} · {title} · {Format.Time(elapsed)}")">
         <i aria-hidden="true"></i>@state <span>@Format.Time(elapsed)</span>
+        @if (viewingHistory)
+        {
+            <strong>View live</strong><b aria-hidden="true">→</b>
+        }
     </button>
 }
 

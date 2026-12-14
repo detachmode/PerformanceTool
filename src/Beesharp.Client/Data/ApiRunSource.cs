@@ -63,8 +63,10 @@ public sealed class ApiRunSource : IRunSource
     public DateTimeOffset? ActiveStartedUtc => string.IsNullOrEmpty(activeRunId) ? null : activeStartedUtc;
     public bool IsViewingHistory { get; private set; }
     /// <summary>True while a live run is active on the server, even when this client is inspecting a stored historical run.</summary>
-    public bool IsLiveRunActive { get; private set; }
+    public bool HasActiveRun { get; private set; }
     public string? LiveRunId { get; private set; }
+    public IReadOnlyList<LiveScenarioViewDto> LiveScenarios { get; private set; } = [];
+    public int LiveDuration { get; private set; }
     public double LiveElapsed { get; private set; }
     public bool LivePaused { get; private set; }
     public bool LiveShutdownRunning { get; private set; }
@@ -96,7 +98,7 @@ public sealed class ApiRunSource : IRunSource
     // Runtime data (brain 0052): fetched from /api/runs/{id}/runtime whenever the status says the version changed.
     private RuntimeDataSnapshot? runtime;
     private long runtimeVersion = -1;
-    private bool runtimeFetching;
+    private string? runtimeFetchingRunId;
 
     private static bool IsActiveState(string state) => state is "Running" or "Paused" or "Preflight" or "Shutdown";
 
@@ -356,7 +358,7 @@ public sealed class ApiRunSource : IRunSource
         {
             Plan = state.Plan.Clone();
             syncedFingerprint = Fingerprint(Plan);
-            if (!IsRunning && (refreshOverview || presetChanged || (string.IsNullOrEmpty(activeRunId) && !IsViewingHistory)))
+            if (!IsRunning && (refreshOverview || (!IsViewingHistory && (presetChanged || string.IsNullOrEmpty(activeRunId)))))
                 ResetToIdlePlanSnapshot(IsViewingHistory);
         }
         else if (syncedWith is not null) syncedFingerprint = Fingerprint(syncedWith);
@@ -509,7 +511,6 @@ public sealed class ApiRunSource : IRunSource
     {
         try
         {
-            StopPolling();
             var encoded = Uri.EscapeDataString(targetRunId);
             var resp = await http.GetAsync($"api/runs/{encoded}/snapshot", ct);
             if (!resp.IsSuccessStatusCode && resp.StatusCode is System.Net.HttpStatusCode.NotFound or System.Net.HttpStatusCode.MethodNotAllowed)
@@ -517,11 +518,12 @@ public sealed class ApiRunSource : IRunSource
             if (resp.IsSuccessStatusCode)
             {
                 var dto = await resp.Content.ReadFromJsonAsync<LiveRunStatusDto>(JsonOpts, ct);
-                if (dto is not null)
+                if (dto is not null && dto.RunId == targetRunId)
                 {
+                    StopPolling();
                     IsViewingHistory = true;
                     HistoryTitle = ResolveHistoryTitle(dto);
-                    ApplyStatus(dto);
+                    ApplySnapshot(dto);
                 }
             }
         }
@@ -571,7 +573,7 @@ public sealed class ApiRunSource : IRunSource
     {
         try
         {
-            if (!IsLiveRunActive)
+            if (!HasActiveRun)
                 await http.PostAsync("api/runs/unload", null);
             var dto = await http.GetFromJsonAsync<LiveRunStatusDto>(StatusUrl(), JsonOpts);
             if (dto is not null && !IsViewingHistory)
@@ -599,10 +601,12 @@ public sealed class ApiRunSource : IRunSource
         // A bee whose detail is not there yet (the server writes it a moment after the bee finished) is asked again after a few seconds, not on every refresh.
         if (detailMissedAt.TryGetValue(sequence, out var missedAt) && Environment.TickCount64 - missedAt < 3000) return;
         if (!loadingDetails.Add(sequence)) return;
+        var store = activeStore;
         try
         {
             var detail = await http.GetFromJsonAsync<StoredBeeDetail>(
                 $"api/runs/{Uri.EscapeDataString(activeRunId)}/bees/{sequence}", JsonOpts, ct);
+            if (store != activeStore) return;
             if (detail is null) { detailMissedAt[sequence] = Environment.TickCount64; return; }
             detailMissedAt.Remove(sequence);
             var beeDetail = RemoteBeeDetail.Build(detail, activeStore, activeStartedUtc, detail.Entry);
@@ -610,8 +614,8 @@ public sealed class ApiRunSource : IRunSource
             loadedDetails.Add(sequence);
             Changed?.Invoke();
         }
-        catch { detailMissedAt[sequence] = Environment.TickCount64; }
-        finally { loadingDetails.Remove(sequence); }
+        catch { if (store == activeStore) detailMissedAt[sequence] = Environment.TickCount64; }
+        finally { if (store == activeStore) loadingDetails.Remove(sequence); }
     }
 
     /// <summary>Queries the server's indexed, filtered, paged logs of the loaded run (a live run or one from the history).</summary>
@@ -722,7 +726,7 @@ public sealed class ApiRunSource : IRunSource
 
     public void Start()
     {
-        if (Plan.Scenarios.Count == 0) return;
+        if (HasActiveRun || Plan.Scenarios.Count == 0) return;
         pendingRunTitle = string.IsNullOrWhiteSpace(PresetName) ? "New Plan" : PresetName;
         _ = StartRemoteAsync();
     }
@@ -783,12 +787,14 @@ public sealed class ApiRunSource : IRunSource
         var active = IsActiveState(dto.State);
         var paused = dto.State == "Paused";
         var shutdownRunning = dto.ShutdownState == "Running";
-        var changed = IsLiveRunActive != active
+        var changed = HasActiveRun != active || (active && LiveRunId != dto.RunId)
             || LivePaused != paused
             || LiveShutdownRunning != shutdownRunning
             || (active && Math.Abs(LiveElapsed - dto.ElapsedSeconds) >= 0.5);
-        IsLiveRunActive = active;
+        HasActiveRun = active;
         LiveRunId = active ? dto.RunId : null;
+        LiveScenarios = active ? dto.Scenarios : [];
+        LiveDuration = active ? dto.Plan.DurationSeconds : 0;
         LiveElapsed = active ? dto.ElapsedSeconds : 0;
         LivePaused = paused;
         LiveShutdownRunning = shutdownRunning;
@@ -798,12 +804,13 @@ public sealed class ApiRunSource : IRunSource
 
     private async Task CheckRemoteRunAsync(CancellationToken ct)
     {
-        var url = IsViewingHistory ? "api/runs/current?afterSeq=2147483647&maxBees=1" : StatusUrl();
+        var statusOnly = IsViewingHistory;
+        var url = statusOnly ? "api/runs/current?afterSeq=2147483647&maxBees=1" : StatusUrl();
         var resp = await http.GetAsync(url, ct);
         SetReachable(true);
         if (!resp.IsSuccessStatusCode) return;
         var dto = await resp.Content.ReadFromJsonAsync<LiveRunStatusDto>(JsonOpts, ct);
-        if (dto is null) return;
+        if (dto is null || statusOnly != IsViewingHistory || polling) return;
         UpdateLiveShadow(dto);
         if (IsViewingHistory) return;
         var runChanged = !string.IsNullOrEmpty(dto.RunId)
@@ -812,13 +819,14 @@ public sealed class ApiRunSource : IRunSource
         if (IsActiveState(dto.State) || runChanged)
         {
             dismissedRunId = null;
-            ApplyStatus(dto);
+            ApplySnapshot(dto);
             if (IsActiveState(dto.State)) StartPolling();
         }
     }
 
     private void StartPolling()
     {
+        if (IsViewingHistory) return;
         StopPolling();
         var cts = new CancellationTokenSource();
         pollCts = cts;
@@ -834,6 +842,7 @@ public sealed class ApiRunSource : IRunSource
                     {
                         await Task.Delay(PreflightState == "Running" ? 250 : 300, ct);
                         var dto = await http.GetFromJsonAsync<LiveRunStatusDto>(StatusUrl(), JsonOpts, ct);
+                        if (ct.IsCancellationRequested) break;
                         if (dto is not null)
                         {
                             ApplyStatus(dto);
@@ -864,7 +873,13 @@ public sealed class ApiRunSource : IRunSource
 
     private void ApplyStatus(LiveRunStatusDto dto)
     {
-        if (!IsViewingHistory) UpdateLiveShadow(dto);
+        // A refresh or control request can finish after the user opened history.
+        UpdateLiveShadow(dto);
+        if (!IsViewingHistory) ApplySnapshot(dto);
+    }
+
+    private void ApplySnapshot(LiveRunStatusDto dto)
+    {
         var count = dto.Plan.Scenarios.Count;
         if (!string.Equals(activeRunId, dto.RunId, StringComparison.Ordinal))
         {
@@ -997,13 +1012,13 @@ public sealed class ApiRunSource : IRunSource
             title,
             dto.StartedUtc);
         Changed?.Invoke();
-        if (dto.RunId.Length > 0 && dto.RuntimeVersion != runtimeVersion && !runtimeFetching) _ = FetchRuntimeAsync(dto.RunId, dto.RuntimeVersion, count);
+        if (dto.RunId.Length > 0 && dto.RuntimeVersion != runtimeVersion && runtimeFetchingRunId != dto.RunId) _ = FetchRuntimeAsync(dto.RunId, dto.RuntimeVersion, count);
     }
 
     /// <summary>Loads the runtime data of a run (live values, or the final values of a past run) and puts it into <see cref="Current"/>.</summary>
     private async Task FetchRuntimeAsync(string runId, long version, int entries)
     {
-        runtimeFetching = true;
+        runtimeFetchingRunId = runId;
         try
         {
             var resp = await http.GetAsync($"api/runs/{Uri.EscapeDataString(runId)}/runtime");
@@ -1018,7 +1033,7 @@ public sealed class ApiRunSource : IRunSource
             Changed?.Invoke();
         }
         catch { /* offline: the next poll tries again */ }
-        finally { runtimeFetching = false; }
+        finally { if (runtimeFetchingRunId == runId) runtimeFetchingRunId = null; }
     }
 
     private RunSnapshot EmptySnapshot(LoadPlan plan)

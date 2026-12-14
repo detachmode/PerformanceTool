@@ -56,6 +56,7 @@ public sealed class SwitchableRunSource : IRunSource
 
     public RunSnapshot Current => Active.Current;
     public bool IsRunning => Active.IsRunning;
+    public bool HasActiveRun => Active.HasActiveRun;
     public event Action? Changed;
 
     public LoadPlan Plan => Active.Plan;

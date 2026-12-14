@@ -1,6 +1,6 @@
 # 0083. Workspace navigation and expanded scenario cards
 
-- Status: Accepted
+- Status: Accepted. History restriction superseded by 0090.
 - Date: 2026-12-12
 
 ## What

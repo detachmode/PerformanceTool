@@ -127,3 +127,4 @@ What follows from it: limits, things to keep in mind, follow-up work.
 | [0087](0087-button-hierarchy-and-active-rows.md) | Unified button hierarchy (bee yellow primary, emerald execute, dark slate secondary) and inset rounded active-row indicators | Accepted, implemented |
 | [0088](0088-retention-and-network-events.md) | DuckDB bulk deletions and optional HTTP network events | Implemented |
 | [0089](0089-trace-step-navigation.md) | Neutral waits, service colours, step isolation and trace ID search | Accepted |
+| [0090](0090-history-during-live-runs.md) | Inspect stored results while tracking and returning to an active run | Accepted |

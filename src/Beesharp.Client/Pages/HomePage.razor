@@ -18,15 +18,20 @@
 
 @{
     var s = Sim.Current;
-    var isRunning = Sim.IsRunning;
+    var isRunning = Sim.HasActiveRun;
     var isFake = DataMode.IsFakeMode;
     var plan = Sim.Plan;
     var totalPlanRate = plan.Scenarios.Sum(x => x.EffectiveRatePerMinute());
-    var liveFinished = s.Scenarios.Sum(x => x.Finished);
-    var liveFailed = s.Scenarios.Sum(x => x.Failed);
-    var liveSlow = s.Scenarios.Sum(x => x.SlowBees);
-    var liveInFlight = s.BeesInFlight?.Sum(b => b.Count) ?? 0;
-    var liveProgress = plan.DurationSeconds > 0 ? Math.Clamp(s.Elapsed / plan.DurationSeconds * 100.0, 0, 100) : 0;
+    var background = !isFake && isRunning && s.IsHistorical;
+    var liveTitle = background ? ApiRun.LiveTitle : s.DisplayTitle;
+    var paused = background ? ApiRun.LivePaused : s.Paused;
+    var elapsed = background ? ApiRun.LiveElapsed : s.Elapsed;
+    var duration = background ? ApiRun.LiveDuration : s.Plan.DurationSeconds;
+    var liveFinished = background ? ApiRun.LiveScenarios.Sum(x => x.Finished) : s.Scenarios.Sum(x => x.Finished);
+    var liveFailed = background ? ApiRun.LiveScenarios.Sum(x => x.Failed) : s.Scenarios.Sum(x => x.Failed);
+    var liveSlow = background ? ApiRun.LiveScenarios.Sum(x => x.SlowBees) : s.Scenarios.Sum(x => x.SlowBees);
+    var liveInFlight = background ? ApiRun.LiveScenarios.Sum(x => x.InFlight) : s.BeesInFlight?.Sum(b => b.Count) ?? 0;
+    var liveProgress = duration > 0 ? Math.Clamp(elapsed / duration * 100.0, 0, 100) : 0;
 
     var latestCompleted = isFake
         ? null
@@ -93,13 +98,13 @@
     else if (plans)
     {
         var currentName = string.IsNullOrWhiteSpace(Sim.PresetName) ? "New Plan" : Sim.PresetName;
-        var runningTitle = isRunning ? s.DisplayTitle : null;
+        var runningTitle = isRunning ? liveTitle : null;
         var matchesPreset = Sim.PresetNames.Any(n => string.Equals(n, currentName, StringComparison.OrdinalIgnoreCase));
         var showDraft = !matchesPreset && (plan.Scenarios.Count > 0 || Sim.PresetNames.Count == 0);
         @if (isRunning)
         {
             <div class="plans-locked-banner" role="status">
-                <span class="home-kicker is-live"><i aria-hidden="true"></i>@(s.Paused ? "Run paused" : "Run active")</span>
+                <span class="home-kicker is-live"><i aria-hidden="true"></i>@(paused ? "Run paused" : "Run active")</span>
                 <span>You can create and edit plans while the run is in progress. Starting another run unlocks once it finishes.</span>
             </div>
         }
@@ -115,7 +120,7 @@
                                 <span class="home-badge is-modified">Draft</span>
                                 @if (isRunningRow)
                                 {
-                                    <span class="home-badge is-live">@(s.Paused ? "Paused" : "Running")</span>
+                                    <span class="home-badge is-live">@(paused ? "Paused" : "Running")</span>
                                 }
                             </div>
                             <div class="home-preset-meta mono">
@@ -152,7 +157,7 @@
                                 <span class="home-preset-name">@name</span>
                                 @if (isRunningRow)
                                 {
-                                    <span class="home-badge is-live">@(s.Paused ? "Paused" : "Running")</span>
+                                    <span class="home-badge is-live">@(paused ? "Paused" : "Running")</span>
                                 }
                             </div>
                             @if (rowPlan is not null)
@@ -191,13 +196,13 @@
                 <article class="home-card home-card-live" role="button" tabindex="0" @onclick="OpenOverview" @onkeydown="e => OnCardKey(e, OpenOverview)">
                     <div class="home-card-head">
                         <span class="home-kicker is-live"><i aria-hidden="true"></i>Active run</span>
-                        <span class="home-badge is-live">@(s.Paused ? "Paused" : "Running")</span>
+                        <span class="home-badge is-live">@(paused ? "Paused" : "Running")</span>
                     </div>
-                    <div class="home-card-title">@s.DisplayTitle</div>
+                    <div class="home-card-title">@liveTitle</div>
                     <div class="home-live-progress">
                         <div class="home-progress-track"><i style="width:@(liveProgress.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture))%"></i></div>
                         <div class="home-progress-meta mono">
-                            <span>@Format.Time(s.Elapsed) / @Format.Time(plan.DurationSeconds)</span>
+                            <span>@Format.Time(elapsed) / @Format.Time(duration)</span>
                             <span>@liveInFlight in flight</span>
                         </div>
                     </div>
@@ -205,7 +210,7 @@
                         <div><b>@Format.Num(liveFinished)</b><span>finished</span></div>
                         <div class="@(liveFailed > 0 ? "bad" : "")"><b>@Format.Num(liveFailed)</b><span>failed</span></div>
                         <div class="@(liveSlow > 0 ? "slow" : "")"><b>@Format.Num(liveSlow)</b><span>slow</span></div>
-                        <div><b>@plan.Scenarios.Count</b><span>scenarios</span></div>
+                        <div><b>@(background ? ApiRun.LiveScenarios.Count : s.Scenarios.Length)</b><span>scenarios</span></div>
                     </div>
                 </article>
             }
@@ -481,7 +486,7 @@
 
     protected override async Task OnInitializedAsync()
     {
-        wasRunning = Sim.IsRunning;
+        wasRunning = Sim.HasActiveRun;
         Sim.Changed += OnChanged;
         DataMode.Changed += OnModeChanged;
         Envs.Changed += OnChanged;
@@ -515,8 +520,8 @@
     private void OnChanged()
     {
         if (disposed) return;
-        var finished = wasRunning && !Sim.IsRunning;
-        wasRunning = Sim.IsRunning;
+        var finished = wasRunning && !Sim.HasActiveRun;
+        wasRunning = Sim.HasActiveRun;
         if (finished) { OnModeChanged(); return; }
         try { _ = InvokeAsync(StateHasChanged); }
         catch (ObjectDisposedException) { }
@@ -538,16 +543,16 @@
 
     private void OpenOverview()
     {
-        if (Sim.IsRunning && Sim.Current.IsHistorical)
+        if (Sim.HasActiveRun && Sim.Current.IsHistorical)
             ApiRun.ReturnToLive();
         Nav.NavigateTo("overview");
     }
 
     private void OpenCurrentPlan()
     {
-        var resultsId = !DataMode.IsFakeMode && !Sim.IsRunning && !Sim.Current.IsIdlePlan
+        var resultsId = !DataMode.IsFakeMode && !Sim.HasActiveRun && !Sim.Current.IsIdlePlan
             ? ApiRun.CurrentRunId : null;
-        if (!Sim.IsRunning)
+        if (!Sim.HasActiveRun)
         {
             if (Sim.Current.IsHistorical) ApiRun.ReturnToLive();
             if (!Sim.Current.IsIdlePlan) Sim.EditPlan();
@@ -557,7 +562,7 @@
 
     private void CreateNewPlan()
     {
-        if (!Sim.IsRunning && Sim.Current.IsHistorical) ApiRun.ReturnToLive();
+        if (!Sim.HasActiveRun && Sim.Current.IsHistorical) ApiRun.ReturnToLive();
         Sim.ClearEntries();
         Nav.NavigateTo("plans/edit");
     }
@@ -571,14 +576,14 @@
 
     private void ConfigurePreset(string name)
     {
-        if (!Sim.IsRunning && Sim.Current.IsHistorical) ApiRun.ReturnToLive();
+        if (!Sim.HasActiveRun && Sim.Current.IsHistorical) ApiRun.ReturnToLive();
         Sim.LoadPreset(name);
         Nav.NavigateTo("plans/edit");
     }
 
     private void OpenRunDialog(string name, bool isPreset, bool isCurrentPlan, LoadPlan targetPlan)
     {
-        if (Sim.IsRunning || targetPlan.Scenarios.Count == 0) return;
+        if (Sim.HasActiveRun || targetPlan.Scenarios.Count == 0) return;
         runDialog = new(name, isPreset, isCurrentPlan, targetPlan.Scenarios.Count, targetPlan.Scenarios.Sum(x => x.EffectiveRatePerMinute()));
         runDialogEnv = Envs.ActiveName;
         runDialogDuration = Math.Max(1, targetPlan.DurationSeconds);
@@ -588,7 +593,7 @@
 
     private void ConfirmRunDialog()
     {
-        if (runDialog is not { } target || Sim.IsRunning) return;
+        if (runDialog is not { } target || Sim.HasActiveRun) return;
         runDialog = null;
         if (Sim.Current.IsHistorical) ApiRun.ReturnToLive();
         if (target.IsPreset && !target.IsCurrentPlan)

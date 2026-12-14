@@ -348,6 +348,79 @@ public sealed class ApiRunSourceTests
     }
 
     [Fact]
+    public async Task Live_refresh_cannot_replace_history_and_return_resumes_the_active_run()
+    {
+        var catalog = new ScenarioCatalog([new HttpGetScenario()]);
+        var plan = new LoadPlan { Scenarios = [ScenarioRunConfig.CreateFor(catalog.Find("http-get")!)] };
+        var live = new LiveRunStatusDto("live", "Running", 5, DateTimeOffset.UtcNow, plan,
+            [new LiveScenarioViewDto(7, 6, 1, 0, 0, 0, 0)], [], -1, 12, "Memory", null);
+        var past = live with { RunId = "past", State = "Finished", ElapsedSeconds = 30, TotalLogs = 42 };
+        using var handler = new StubHttpHandler(req => req.RequestUri!.AbsolutePath switch
+        {
+            "/api/runs/current" => StubHttpHandler.JsonResponse(live),
+            "/api/runs/past/snapshot" => StubHttpHandler.JsonResponse(past),
+            _ => new HttpResponseMessage(HttpStatusCode.NotFound)
+        });
+        using var http = new HttpClient(handler) { BaseAddress = new Uri("https://beesharp.test/") };
+        using var source = new ApiRunSource(http, catalog, new ApiEnvironmentSource(http));
+
+        await source.RefreshAsync();
+        Assert.True(source.Current.IsLiveRun);
+        await source.LoadStoredRunAsync("past");
+        var store = source.Current.Store;
+        live = live with { State = "Paused", ElapsedSeconds = 8 };
+        await source.RefreshAsync();
+
+        Assert.Equal("past", source.CurrentRunId);
+        Assert.True(source.Current.IsHistorical);
+        Assert.Same(store, source.Current.Store);
+        Assert.Equal(30, source.Current.Elapsed);
+        Assert.Equal(42, source.TotalServerLogs);
+        Assert.True(source.HasActiveRun);
+        Assert.False(source.IsRunning);
+        Assert.True(source.LivePaused);
+        Assert.Equal(8, source.LiveElapsed);
+        Assert.Equal("live", source.LiveRunId);
+
+        source.ReturnToLive();
+        await WaitFor(() => source.Current.IsLiveRun);
+        Assert.Equal("live", source.CurrentRunId);
+        Assert.True(source.Current.Paused);
+        Assert.False(handler.HasRequest(r => r.Method == HttpMethod.Post));
+    }
+
+    [Fact]
+    public async Task Remote_preset_change_updates_the_draft_without_dismissing_history()
+    {
+        var catalog = new ScenarioCatalog([new HttpGetScenario()]);
+        var plan = new LoadPlan { Scenarios = [ScenarioRunConfig.CreateFor(catalog.Find("http-get")!)] };
+        var workspace = new PlanWorkspaceState(plan, "Original", plan, false, 1);
+        var past = new LiveRunStatusDto("past", "Finished", 30, DateTimeOffset.UtcNow, plan,
+            [], [], -1, 0, "Memory", null);
+        using var handler = new StubHttpHandler(req => req.RequestUri!.AbsolutePath switch
+        {
+            "/api/plan" => StubHttpHandler.JsonResponse(workspace),
+            "/api/presets" => StubHttpHandler.JsonResponse(Array.Empty<Preset>()),
+            "/api/runs/past/snapshot" => StubHttpHandler.JsonResponse(past),
+            _ => new HttpResponseMessage(HttpStatusCode.NotFound)
+        });
+        using var http = new HttpClient(handler) { BaseAddress = new Uri("https://beesharp.test/") };
+        using var source = new ApiRunSource(http, catalog, new ApiEnvironmentSource(http));
+
+        source.StartSync();
+        await WaitFor(() => source.HasLoadedPlan);
+        source.StopSync();
+        Assert.Equal("Original", source.PresetName);
+        await source.LoadStoredRunAsync("past");
+        workspace = workspace with { PresetName = "Updated", Version = 2 };
+        await source.SyncPlanNowAsync();
+
+        Assert.Equal("Updated", source.PresetName);
+        Assert.True(source.Current.IsHistorical);
+        Assert.Equal("past", source.CurrentRunId);
+    }
+
+    [Fact]
     public async Task History_mode_queries_logs_facets_calls_and_tracks_server_reachability()
     {
         var catalog = new ScenarioCatalog([new HttpGetScenario()]);

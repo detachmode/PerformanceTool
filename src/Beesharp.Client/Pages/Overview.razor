@@ -17,7 +17,7 @@
 
 @{
     var s = Sim.Current;
-    var plan = Sim.Plan;
+    var plan = IsPlanEditRoute || s.IsIdlePlan ? Sim.Plan : s.Plan;
     var isPlanEdit = IsPlanEditRoute;
     var locked = IsEditLocked;
     var isIdlePlan = isPlanEdit || s.IsIdlePlan;
@@ -59,7 +59,7 @@
                 }
                 else
                 {
-                    <span class="muted">@(showingResults ? "Results" : state) · @Format.Plural(s.Scenarios.Sum(x => x.Finished), "bee", "bees")</span>
+                    <span class="muted">@(s.IsHistorical ? "Historical run" : showingResults ? "Results" : state) · @Format.Plural(s.Scenarios.Sum(x => x.Finished), "bee", "bees")</span>
                 }
             </div>
         </div>
@@ -146,7 +146,7 @@
     else
     {
     <section class="run-launch-card" aria-label="Run and preflight controls">
-        @if (isPlanEdit && Sim.IsRunning)
+        @if (isPlanEdit && Sim.HasActiveRun)
         {
             <div class="plan-context muted">Editing draft plan while a run is active. Changes won’t affect the running test.</div>
         }
@@ -206,9 +206,9 @@
         {
             <div class="run-pf-row">
                 <button type="button" class="run-pf-trigger"
-                        disabled="@(Sim.IsRunning || openingResults || plan.Scenarios.Count == 0)"
+                        disabled="@(Sim.HasActiveRun || openingResults || plan.Scenarios.Count == 0)"
                         @onclick="StartRun"
-                        title="@(Sim.IsRunning ? "Wait for the active run to finish before starting another run" : hasPreflight ? "Run the preflight, then start the scenarios" : "Start load test run")">
+                        title="@(Sim.HasActiveRun ? "Wait for the active run to finish before starting another run" : hasPreflight ? "Run the preflight, then start the scenarios" : "Start load test run")">
                     <span class="run-pf-play" aria-hidden="true">
                         <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.2v13.6a.8.8 0 0 0 1.2.7l11-6.8a.8.8 0 0 0 0-1.4l-11-6.8A.8.8 0 0 0 8 5.2z"/></svg>
                     </span>
@@ -912,7 +912,7 @@
 
     private void StartRun()
     {
-        if (Sim.IsRunning || Sim.Plan.Scenarios.Count == 0) return;
+        if (Sim.HasActiveRun || Sim.Plan.Scenarios.Count == 0) return;
         ClearDrawerState();
         Sim.Start();
         if (IsPlanEditRoute)
@@ -936,14 +936,18 @@
 
     private async Task ReturnToResultsAsync()
     {
-        if (returnRunId is not { Length: > 0 } id || openingResults || Sim.IsRunning) return;
+        if (returnRunId is not { Length: > 0 } id || openingResults) return;
         openingResults = true;
         returnError = false;
         try
         {
             await ApiRun.LoadStoredRunAsync(id);
             returnError = ApiRun.CurrentRunId != id;
-            if (!returnError) ClearDrawerState();
+            if (!returnError)
+            {
+                ClearDrawerState();
+                if (IsPlanEditRoute) Nav.NavigateTo("overview");
+            }
         }
         finally { openingResults = false; }
     }

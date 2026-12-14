@@ -2896,6 +2896,9 @@ html:not(.phone) .dock-open { display: none; }
 .active-run { flex: none; display: inline-flex; gap: .55rem; align-items: center; color: #72e3bc; background: #16392f; border: 0; cursor: pointer; font: inherit; font-size: .8rem; font-weight: 600; padding: .5rem .85rem; border-radius: 99px; text-decoration: none; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .active-run i { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
 .active-run.paused { color: var(--slow); background: #403522; }
+.active-run.background-run { border: 1px solid currentColor; }
+.active-run strong { padding-left: .65rem; border-left: 1px solid currentColor; }
+.top-phone .active-run strong { display: none; }
 .active-run:hover { text-decoration: underline; }
 .workspace-preferences { max-width: 1100px; margin: 0 auto; padding-top: .25rem; }
 .workspace-preferences > p.muted { margin: .25rem 0 0; font-size: .84rem; }
@@ -3080,6 +3083,7 @@ html.phone .scn-crumb-tag { font-size: .6rem; padding: .08rem .28rem; }
 .run-identity.run-switcher :is(strong, time) { color: var(--title); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; font-size: inherit; font-variant-numeric: tabular-nums; }
 .run-identity.run-switcher .caret { color: var(--muted); font-size: .72rem; flex: none; }
 html.phone .breadcrumbs .run-section { display: none; }
+html.phone .top-phone:has(.active-run) .run-crumb-tag { display: none; }
 html.phone .breadcrumbs .run-crumb-wrap { flex: 0 1 auto; }
 html.phone .run-identity.run-switcher { padding: .16rem .38rem; gap: .3rem; }
 html.phone .run-crumb-tag { font-size: .6rem; padding: .08rem .28rem; }
@@ -3093,7 +3097,7 @@ html.phone .home-history-tools .home-search { flex: 1 1 0; min-width: 0; width: 
     .top-phone:has(.run-identity) .asst-toggle { display: none; }
 }
 @media (max-width: 355px) {
-    .top-phone:has(.run-identity) .active-run { font-size: 0; gap: 0; padding: .6rem; }
+    .top-phone:has(.run-identity) .active-run { padding: .45rem; }
 }
 
 /* Compare page multi-run picker & call latency heatmap */

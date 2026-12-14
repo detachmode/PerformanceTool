@@ -172,7 +172,7 @@
             <div class="dd-lbl">Data mode</div>
             <button type="button" class="dd-item" role="menuitem" @onclick="() => SetModeAsync(false)">
                 <span class="mode-dot live" aria-hidden="true"></span>
-                <span>@(!DataMode.IsFakeMode && !ApiRun.IsViewingHistory ? "✓ " : "")<b>@(ApiRun.IsLiveRunActive ? "Live run" : "Live mode")</b> <span class="muted">· @(ApiRun.IsLiveRunActive ? (ApiRun.LivePaused ? "paused" : "running") : "server API")</span></span>
+                <span>@(!DataMode.IsFakeMode && !ApiRun.IsViewingHistory ? "✓ " : "")<b>@(ApiRun.HasActiveRun ? "Live run" : "Live mode")</b> <span class="muted">· @(ApiRun.HasActiveRun ? (ApiRun.LivePaused ? "paused" : "running") : "server API")</span></span>
             </button>
             <button type="button" class="dd-item" role="menuitem" @onclick="() => SetModeAsync(true)">
                 <span class="mode-dot fake" aria-hidden="true"></span>
@@ -193,7 +193,7 @@
                 }
                 else
                 {
-                    var shownRuns = storedRuns.Where(RunMatches).ToList();
+                    var shownRuns = storedRuns.Where(r => r.RunId != ApiRun.LiveRunId && RunMatches(r)).ToList();
                     @if (shownRuns.Count == 0)
                     {
                         <div class="dd-none">No run matches “@runFilter”.</div>
@@ -377,7 +377,7 @@
             catch { }
         }
         // Both navigation surfaces share one list. Polling ticks within a run need no history request.
-        var context = (Live: !DataMode.IsFakeMode && ApiRun.IsServerReachable, Running: Sim.IsRunning, Id: ApiRun.CurrentRunId);
+        var context = (Live: !DataMode.IsFakeMode && ApiRun.IsServerReachable, Running: ApiRun.HasActiveRun, Id: ApiRun.CurrentRunId);
         if (recentContext != context)
         {
             recentContext = context;

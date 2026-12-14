@@ -14,7 +14,10 @@ public interface IRunSource : IDisposable
 {
     /// <summary>Immutable view of the run. Replaced on every change; see <see cref="Changed"/>.</summary>
     RunSnapshot Current { get; }
+    /// <summary>Whether the displayed run is running or paused.</summary>
     bool IsRunning { get; }
+    /// <summary>Whether a run is active, including while inspecting history.</summary>
+    bool HasActiveRun => IsRunning;
 
     /// <summary>Raised whenever <see cref="Current"/> changes, possibly off the UI thread. Pages must marshal with InvokeAsync.</summary>
     event Action? Changed;
