@@ -785,6 +785,10 @@ export function attach(root, ref) {
   function cancelScrub() {
     gesture = null;
     dragging = false;
+    if (g.el === overview) {
+      if (e.type === 'pointerup' && e.pointerType === 'mouse') updateOverviewCursor(coord(e, overview));
+      else overview.style.cursor = '';
+    }
     points.clear();
     resetPreview();
     resume();
@@ -799,6 +803,23 @@ export function attach(root, ref) {
     },
     options,
   );
+  function overviewZone(x) {
+    if (!end) return 'outside';
+    const l = pad + (start / end) * width(),
+      r = l + (span / end) * width();
+    const zone = Math.min(15, (r - l) * 0.28);
+    if (Math.abs(x - l) < zone) return 'left';
+    if (Math.abs(x - r) < zone) return 'right';
+    return x >= l && x <= r ? 'inside' : 'outside';
+  }
+  function updateOverviewCursor(x, activeType) {
+    if (activeType === 'left' || activeType === 'right') overview.style.cursor = 'ew-resize';
+    else if (activeType === 'overview') overview.style.cursor = 'grabbing';
+    else {
+      const z = overviewZone(x);
+      overview.style.cursor = z === 'left' || z === 'right' ? 'ew-resize' : z === 'inside' ? 'grab' : 'pointer';
+    }
+  }
   function begin(e) {
     if (e.button !== 0 || !previous) return;
     const el = e.currentTarget,
@@ -820,11 +841,10 @@ export function attach(root, ref) {
 
     if (el === overview) {
       if (detail) back();
-      const l = pad + (start / end) * width(),
-        r = l + (span / end) * width();
-      const zone = Math.min(15, (r - l) * 0.28);
-      type = Math.abs(x - l) < zone ? 'left' : Math.abs(x - r) < zone ? 'right' : 'overview';
-      if (type === 'overview' && (x < l || x > r)) setWindow((end * (x - pad)) / width() - span / 2, span);
+      const z = overviewZone(x);
+      type = z === 'left' || z === 'right' ? z : 'overview';
+      if (z === 'outside') setWindow((end * (x - pad)) / width() - span / 2, span);
+      updateOverviewCursor(x, type);
     }
 
     if (el === strip) {
@@ -837,6 +857,10 @@ export function attach(root, ref) {
   }
   function move(e) {
     const g = gesture;
+    if (!g && e.pointerType === 'mouse' && e.currentTarget === overview) {
+      updateOverviewCursor(coord(e, overview));
+      return;
+    }
     if (!g && e.pointerType === 'mouse' && e.currentTarget === strip) {
       previewAt(coord(e, strip));
       return;
@@ -905,6 +929,10 @@ export function attach(root, ref) {
     }
     gesture = null;
     dragging = false;
+    if (g.el === overview) {
+      if (e.type === 'pointerup' && e.pointerType === 'mouse') updateOverviewCursor(coord(e, overview));
+      else overview.style.cursor = '';
+    }
     resume();
     commit();
     if (clickedBar && e.pointerType !== 'touch' && !document.documentElement.classList.contains('phone')) inspect();
@@ -969,6 +997,9 @@ export function attach(root, ref) {
   }
   strip.onpointerleave = plot.onpointerleave = () => {
     if (!gesture) resetPreview();
+  };
+  overview.onpointerleave = () => {
+    if (!gesture) overview.style.cursor = '';
   };
   plot.onpointermove = (e) => {
     if (!gesture && e.pointerType === 'mouse' && !e.buttons) previewAt(coord(e, plot));
