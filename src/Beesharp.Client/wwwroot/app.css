@@ -3110,8 +3110,9 @@ html.phone .shell:has(.offline-banner) { --offline-h: 3.5rem; }
 @media (max-width: 960px) {
     .run-context .nav-item .app-ico, .script-file-btn .app-ico { display: none; }
 }
-.run-context > :is(button,a), .run-metrics-actions > button { display: inline-flex; gap: .4rem; align-items: center; justify-content: center; padding: 0 .75rem; height: 32px; background: var(--panel2); border: 1px solid var(--border); color: var(--text); border-radius: 7px; font-size: .8rem; font-weight: 550; text-decoration: none; cursor: pointer; white-space: nowrap; }
-.run-context > :is(button,a) { background: var(--panel); height: 34px; padding: 0 .85rem; border-radius: 8px; font-size: .82rem; }
+.run-context > :is(button,a), .run-metrics-actions > button { display: inline-flex; gap: .4rem; align-items: center; justify-content: center; padding: 0; width: 32px; height: 32px; background: var(--panel2); border: 1px solid var(--border); color: var(--text); border-radius: 7px; font-size: .8rem; font-weight: 550; text-decoration: none; cursor: pointer; white-space: nowrap; }
+.run-metrics-actions > button span { display: none; }
+.run-context > :is(button,a) { background: var(--panel); width: auto; height: 34px; padding: 0 .85rem; border-radius: 8px; font-size: .82rem; }
 .run-context > :is(button,a):hover, .run-metrics-actions > button:hover { background: var(--selected); }
 .run-context > button.run-stop, .run-metrics-actions > button.run-stop { color: #ff918b; }
 .run-context > button:disabled, .run-metrics-actions > button:disabled { opacity: .5; cursor: default; }
@@ -3146,7 +3147,7 @@ html.phone .shell:has(.offline-banner) { --offline-h: 3.5rem; }
     .run-context > :is(button,a) span { display: none; }
     .run-metrics { padding: .45rem .55rem; gap: .45rem .55rem; }
     .run-metrics-actions { padding-right: 0; border-right: 0; }
-    .run-metrics-actions > button { height: 30px; padding: 0 .55rem; font-size: .75rem; }
+    .run-metrics-actions > button { width: 30px; height: 30px; }
     .run-metrics .run-clock { max-width: none; min-width: 7rem; }
     .run-metrics-stats { width: 100%; margin-left: 0; display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); border-top: 1px solid var(--border); padding-top: .35rem; }
     .run-metrics-stats > * { padding: .15rem .35rem; }
