@@ -22,9 +22,14 @@
 <section class="cl-card cl-ov-card" aria-label="Response time by endpoint overview">
     <div class="cl-ov-head">
         <div class="cl-ov-title-wrap">
-            <h2>Response Time by Endpoint: Typical (p50) vs. p95</h2>
+            <h2>Response time by endpoint</h2>
             <p class="cl-ov-sub muted tnum">
-                @Format.Plural((int)Math.Min(int.MaxValue, TotalCalls), "call", "calls") across @Format.Plural(Endpoints.Count, "endpoint", "endpoints") · autoscaled to max p95
+                <span>@Format.Plural((int)Math.Min(int.MaxValue, TotalCalls), "call", "calls") across @Format.Plural(Endpoints.Count, "endpoint", "endpoints")</span>
+                @if (Endpoints.Count > 0)
+                {
+                    <span class="cl-ov-leg"><i class="sw p50" aria-hidden="true"></i> p50 (typical)</span>
+                    <span class="cl-ov-leg"><i class="sw p95" aria-hidden="true"></i> p95</span>
+                }
             </p>
         </div>
 
@@ -62,22 +67,6 @@
             {
                 <button type="button" class="link-btn cl-ov-reset" @onclick="ResetTarget" title="Reset target to default">Reset</button>
             }
-        </div>
-    </div>
-
-    <div class="cl-ov-meta-row">
-        <div class="cl-ov-legend" aria-label="Chart legend">
-            <span class="cl-ov-leg"><i class="sw p50" aria-hidden="true"></i> p50 (typical)</span>
-            <span class="cl-ov-leg"><i class="sw p95" aria-hidden="true"></i> p95 (95% faster)</span>
-            <span class="cl-ov-leg"><i class="sw grad" aria-hidden="true"></i> fast → very slow</span>
-            <span class="cl-ov-leg"><i class="sw target" aria-hidden="true"></i> target line</span>
-            <span class="cl-ov-leg">
-                <span class="cl-ov-fail-pill demo" aria-hidden="true">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16.5h.01"/></svg>
-                    N
-                </span>
-                has failures
-            </span>
         </div>
     </div>
 

@@ -348,46 +348,32 @@
                 </div>
             }
 
-            <div class="v3d-legend" aria-hidden="true">
-                @if (activeKind == Views3DKind.Bottlenecks)
-                {
-                    <span style="color:#75b5ff">In flight</span><span class="good">Bees/s</span><span class="warn">p95</span><span class="bad">Failed %</span>
-                }
-                else if (activeKind == Views3DKind.Regressions)
-                {
-                    <span class="good">Faster</span><span>±5%</span><span class="bad">Slower</span><span style="color:#75b5ff">Baseline</span>
-                }
-                else if (activeKind == Views3DKind.ErrorCascade)
-                {
-                    <span><i class="dot" style="background:var(--failed)"></i>Failed</span>
-                    <span><i class="dot" style="background:#f88056"></i>Canceled</span>
-                }
-                else if (activeKind == Views3DKind.SwarmMatrix)
-                {
-                    <span><i class="dot" style="background:var(--running)"></i>Active in flight</span>
-                    <span><i class="dot" style="background:var(--slow)"></i>Slow (&gt;2× typical)</span>
-                    <span><i class="dot" style="background:var(--failed)"></i>Failed</span>
-                    <span><i class="dot" style="background:#38bdf8"></i>Jump / loop arc</span>
-                    <span><i class="dot" style="background:#3a3632;border:1px solid rgba(255,255,255,0.2)"></i>Undeclared pad</span>
-                }
-                else if (activeKind == Views3DKind.CallsMatrix)
-                {
-                    <span><i class="dot" style="background:var(--good)"></i>Good</span>
-                    <span><i class="dot" style="background:var(--slow)"></i>Slow (&gt;2× typical)</span>
-                    <span><i class="dot" style="background:var(--failed)"></i>Failed</span>
-                    <span><i class="dot" style="background:#3a3632;border:1px solid rgba(255,255,255,0.2)"></i>Not called</span>
-                }
-                else
-                {
-                    <span><i class="dot" style="background:var(--good)"></i>Good</span>
-                    <span><i class="dot" style="background:var(--slow)"></i>Slow (&gt;2× typical)</span>
-                    <span><i class="dot" style="background:var(--failed)"></i>Failed / Canceled</span>
-                    @if (activeKind is Views3DKind.Terrain or Views3DKind.RunHistory)
+            @if (activeKind is Views3DKind.Bottlenecks or Views3DKind.Regressions or Views3DKind.ErrorCascade or Views3DKind.SwarmMatrix)
+            {
+                <div class="v3d-legend" aria-hidden="true">
+                    @if (activeKind == Views3DKind.Bottlenecks)
+                    {
+                        <span style="color:#75b5ff">In flight</span><span class="good">Bees/s</span><span class="warn">p95</span><span class="bad">Failed %</span>
+                    }
+                    else if (activeKind == Views3DKind.Regressions)
+                    {
+                        <span class="good">Faster</span><span>±5%</span><span class="bad">Slower</span><span style="color:#75b5ff">Baseline</span>
+                    }
+                    else if (activeKind == Views3DKind.ErrorCascade)
+                    {
+                        <span><i class="dot" style="background:var(--failed)"></i>Failed</span>
+                        <span><i class="dot" style="background:#f88056"></i>Canceled</span>
+                    }
+                    else if (activeKind == Views3DKind.SwarmMatrix)
                     {
                         <span><i class="dot" style="background:var(--running)"></i>In flight</span>
+                        <span><i class="dot" style="background:var(--slow)"></i>Slow</span>
+                        <span><i class="dot" style="background:var(--failed)"></i>Failed</span>
+                        <span><i class="dot" style="background:#38bdf8"></i>Jump / loop arc</span>
+                        <span><i class="dot" style="background:#3a3632;border:1px solid rgba(255,255,255,0.2)"></i>Undeclared pad</span>
                     }
-                }
-            </div>
+                </div>
+            }
         </div>
 
         <aside class="v3d-sidebar" aria-label="3D Inspector">

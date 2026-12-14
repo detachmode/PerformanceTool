@@ -128,8 +128,8 @@ try {
     if (await page.locator('.expanded-heading a').count()) {
       await page.locator('.expanded-heading a').click();
       await page.locator('.expanded-scenario').waitFor({ state: 'detached' });
-    } else if (await page.locator('.run-context a[href="overview"]').count()) {
-      await page.locator('.run-context a[href="overview"]').click();
+    } else {
+      await go('overview');
       await page.waitForSelector('.run-overview');
     }
     await state('calls', () => go('calls'));
@@ -140,7 +140,7 @@ try {
       await page.locator('.endpoint-sheet .sheet-close').click();
     }
     await state('logs', () => go('logs'));
-    await page.locator('.run-context a[href="overview"]').click();
+    await go('overview');
     await page.waitForSelector('.run-overview');
     await state('editor', () => go('editor'));
     await state('environment', () => go('environment'));

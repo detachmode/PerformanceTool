@@ -18,18 +18,19 @@ public sealed record FullCheckoutParams(
 public sealed record CheckoutAuthenticate;
 public sealed record AddToCart(int Index);
 public sealed record ViewCart;
+public sealed record CartReviewDelay;
 public sealed record ApplyCoupon;
 public sealed record ReserveStock;
 public sealed record CompletePayment;
 
-public union CheckoutStep(CheckoutAuthenticate, AddToCart, ViewCart, ApplyCoupon, ReserveStock, CompletePayment);
+public union CheckoutStep(CheckoutAuthenticate, AddToCart, ViewCart, CartReviewDelay, ApplyCoupon, ReserveStock, CompletePayment);
 
 /// <summary>Compiled scenario for a full checkout flow: login, cart items, coupon, stock reservation, and payment.</summary>
 public sealed class FullCheckoutScenario : Scenario<FullCheckoutParams, CheckoutStep>
 {
     public override string Id => "full-checkout";
     public override string Name => "Full checkout";
-    public override string Description => "Authenticates, adds items to cart, applies a coupon, reserves stock, and completes payment.";
+    public override string Description => "Authenticates, adds items to cart, pauses for cart review, applies a coupon, reserves stock, and completes payment.";
 
     protected override CheckoutStep StartStep(FullCheckoutParams parameters) => new CheckoutAuthenticate();
 
@@ -42,6 +43,7 @@ public sealed class FullCheckoutScenario : Scenario<FullCheckoutParams, Checkout
             CheckoutAuthenticate => DoAuthenticate(ctx, p, ct),
             AddToCart a => DoAddToCart(ctx, p, a, ct),
             ViewCart => DoViewCart(ctx, p, ct),
+            CartReviewDelay => WaitForCartReview(ct),
             ApplyCoupon => DoApplyCoupon(ctx, p, ct),
             ReserveStock => DoReserveStock(ctx, p, ct),
             CompletePayment => DoCompletePayment(ctx, p, ct),
@@ -80,6 +82,13 @@ public sealed class FullCheckoutScenario : Scenario<FullCheckoutParams, Checkout
             res.EnsureSuccessStatusCode();
         }
         ctx.Logger.LogInformation("Loaded cart before applying coupon");
+        return new CartReviewDelay();
+    }
+
+    private static async Task<CheckoutStep?> WaitForCartReview(CancellationToken ct)
+    {
+        // Shopper think time produces a step span with no outbound calls.
+        await Task.Delay(TimeSpan.FromSeconds(1), ct);
         return new ApplyCoupon();
     }
 

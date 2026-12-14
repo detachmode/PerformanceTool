@@ -68,7 +68,8 @@
                     var errors = Problems(current);
                     <div class="env-name-row">
                         <label class="visually-hidden" for="env-name">Environment name</label>
-                        <input id="env-name" class="env-name-input" value="@current.Env.Name" placeholder="Name" autocomplete="off" @oninput="e => { current.Env.Name = e.Value?.ToString() ?? string.Empty; savedNote = false; }" />
+                        <input @ref="nameInput" id="env-name" class="env-name-input" value="@current.Env.Name" placeholder="Name" autocomplete="off" @oninput="e => { current.Env.Name = e.Value?.ToString() ?? string.Empty; savedNote = false; }" />
+                        <button type="button" class="btn ghost small" title="Copy this environment and its current values into a new draft" @onclick="CloneEnvironment">Clone</button>
                         <span class="spacer"></span>
                         @if (current.Original is not null && current.Original != Envs.ActiveName)
                         {
@@ -137,13 +138,20 @@
     private ElementReference root;
     private ElementReference listScroll;
     private string listFilter = string.Empty;
-    private ElementReference valueInput;
+    private ElementReference valueInput, nameInput;
+    private bool focusName;
     private readonly List<Draft> drafts = [];
     private Draft? current;
     private readonly HashSet<EnvironmentVariable> shown = [];
     private bool savedNote, confirmClose, confirmDelete, focusValue;
 
     protected override void OnInitialized()
+    {
+        LoadDrafts();
+        Envs.Changed += OnChanged;
+    }
+
+    private void LoadDrafts()
     {
         foreach (var e in Envs.Environments)
             drafts.Add(new Draft { Original = e.Name, Env = e.Clone(), SavedFingerprint = Fingerprint(e) });
@@ -153,18 +161,21 @@
             current.Env.Variables.Add(new EnvironmentVariable(key, ""));
             focusValue = true;
         }
-        Envs.Changed += OnChanged;
     }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        if (!firstRender) return;
-        try { await (focusValue ? valueInput : root).FocusAsync(); }
+        if (!firstRender && !focusName) return;
+        var target = focusName ? nameInput : focusValue ? valueInput : root;
+        focusName = false;
+        try { await target.FocusAsync(); }
         catch (Exception) { /* nothing to focus */ }
     }
 
     private void OnChanged()
     {
+        // On a direct visit the API can finish loading after the first render.
+        if (drafts.Count == 0 && Envs.Environments.Count > 0) LoadDrafts();
         try { _ = InvokeAsync(StateHasChanged); }
         catch (ObjectDisposedException) { }
     }
@@ -180,21 +191,36 @@
     private List<string> Problems(Draft d)
     {
         var errors = d.Env.Validate();
-        if (drafts.Any(o => o != d && string.Equals(o.Env.Name.Trim(), d.Env.Name.Trim(), StringComparison.OrdinalIgnoreCase) && d.Env.Name.Trim().Length > 0))
+        if (d.Env.Name.Trim().Length > 0 && NameTaken(d.Env.Name.Trim(), d))
             errors.Add($"There is already an environment named “{d.Env.Name.Trim()}”.");
         return errors;
     }
 
     private void Select(Draft d) { current = d; confirmDelete = false; savedNote = false; }
 
-    private void AddEnvironment()
+    private void AddEnvironment() =>
+        AddDraft(new EnvironmentDefinition { Variables = [new EnvironmentVariable("BaseUrl", "")] }, "New environment");
+
+    private void CloneEnvironment()
     {
-        var name = "New environment";
-        for (var n = 2; drafts.Any(d => d.Env.Name == name); n++) name = $"New environment {n}";
-        var draft = new Draft { Env = new EnvironmentDefinition { Name = name, Variables = [new EnvironmentVariable("BaseUrl", "")] } };
+        if (current is null) return;
+        var name = current.Env.Name.Trim();
+        AddDraft(current.Env.Clone(), name.Length == 0 ? "New environment" : $"{name} copy");
+    }
+
+    private void AddDraft(EnvironmentDefinition environment, string baseName)
+    {
+        environment.Name = baseName;
+        for (var n = 2; NameTaken(environment.Name); n++) environment.Name = $"{baseName} {n}";
+        var draft = new Draft { Env = environment };
         drafts.Add(draft);
         Select(draft);
+        focusName = true;
     }
+
+    private bool NameTaken(string name, Draft? except = null) =>
+        drafts.Any(d => d != except && (string.Equals(d.Env.Name.Trim(), name, StringComparison.OrdinalIgnoreCase)
+            || string.Equals(d.Original, name, StringComparison.OrdinalIgnoreCase)));
 
     private void AddRow() { current?.Env.Variables.Add(new EnvironmentVariable()); savedNote = false; focusValue = false; }
 

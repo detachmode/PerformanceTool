@@ -7,10 +7,7 @@
 @inject IJSRuntime JS
 
 <PageTitle>Downstream traces · Beesharp</PageTitle>
-<section class="tx tnum">
-    <div class="tx-tools">
-        <h2>Downstream traces</h2>
-    </div>
+<section class="tx tnum" aria-label="Downstream traces">
     <div class="tx-tools tx-controls">
         @if (!string.IsNullOrEmpty(Branch))
         {
@@ -46,12 +43,12 @@
         @if (selected != null && steps.Count > 0)
         {
             <label class="tx-field">Step
-                <select aria-label="Isolate step" value="@StepSelection" @onchange="e => ChooseStep(e.Value?.ToString())">
+                <select aria-label="Isolate step" class="@AlertClass(stepSpeeds.GetValueOrDefault(StepSelection))" value="@StepSelection" @onchange="e => ChooseStep(e.Value?.ToString())">
                     <option value="">All steps</option>
                     @if (StepSelection == "branch") { <option value="branch" disabled>Focused branch</option> }
                     @foreach (var step in steps)
                     {
-                        <option value="@step.SpanId">@StepLabel(step)</option>
+                        <option class="@AlertClass(stepSpeeds[step.SpanId])" value="@step.SpanId">@StepLabel(step)</option>
                     }
                 </select>
             </label>
@@ -70,9 +67,20 @@
                 @foreach (var item in stored.Where(Matches))
                 {
                     <button class="tx-entry" aria-pressed="@Aria.Bool(item.Sequence + 1 == bee)" @onclick="() => Go(run, item.Sequence + 1)">
-                        <strong>B@(item.Sequence + 1)</strong>
+                        <strong class="@AlertClass(item.SelectedFor.Select(ReasonSpeed).DefaultIfEmpty().Max())">B@(item.Sequence + 1)</strong>
                         <code title="@item.TraceId">@item.TraceId</code>
-                        <span>@string.Join(" · ", item.SelectedFor)</span>
+                        <span title="@string.Join(" · ", item.SelectedFor)">
+                            @for (var i = 0; i < item.SelectedFor.Count; i++)
+                            {
+                                var reason = item.SelectedFor[i];
+                                if (i > 0) { <text> · </text> }
+                                if (AlertClass(ReasonSpeed(reason)) is { } alert)
+                                {
+                                    <b class="@alert">@reason</b>
+                                }
+                                else { @reason }
+                            }
+                        </span>
                         <span>@item.SpanCount spans@(item.Truncated ? " · partial" : "")</span>
                     </button>
                 }
@@ -91,17 +99,13 @@
     else if (message != null) { <p role="status">@message</p> }
     @if (trace is { Found: true } && selected != null && rows.Count > 0)
     {
-        <div class="tx-tools muted">
-            <strong>B@(bee) · @rows.Count spans · @Ms(end - start)</strong>
-            <span title="Bee and step time can include intentional delays">▬ Bee / step</span>
-            <span style="color:var(--good)">● Fast</span>
-            <span style="color:var(--slow)">● Slow</span>
-            <span style="color:var(--failed)">● Failed</span>
-            <span>@(trace.SelectedFor.Contains("on demand") ? "Jaeger · on demand · unsaved" : "Stored in Beesharp")</span>
-        </div>
+        @if (trace.SelectedFor.Contains("on demand"))
+        {
+            <p class="muted">Jaeger · on demand · unsaved</p>
+        }
         @if (trace.Note != null) { <p class="muted">@trace.Note</p> }
         <div class="tx-inspect">
-            <div><b style="color:@ServiceColor(selected)">@selected.Service</b> · @selected.Name @selected.HttpStatus</div>
+            <div><span>B@(bee) · @rows.Count @(rows.Count == 1 ? "span" : "spans")</span> · <b style="color:@ServiceColor(selected)">@selected.Service</b> · @selected.Name @selected.HttpStatus</div>
             <span>Start <b>+@Ms(selected.StartOffsetMs)</b></span>
             <span>Duration <b>@Ms(selected.DurationMs)</b></span>
             <span title="Time outside direct child spans">Self <b>@Ms(selected.SelfMs)</b></span>
@@ -146,7 +150,7 @@
                     <div class="tx-row tx-item @(selected == s ? "picked" : "")"
                          role="button"
                          tabindex="0"
-                         aria-label="@Tip(s)"
+                         aria-label="@(childAlertTip == null ? Tip(s) : $"{Tip(s)} · {childAlertTip}")"
                          @onclick="() => SelectSpan(s)"
                          @onkeydown="e => OnRowKey(e, s)"
                          @onmouseenter="e => OnHover(s, e)"
@@ -172,14 +176,10 @@
                             {
                                 <span class="tx-caret-gap" aria-hidden="true"></span>
                             }
-                            <span class="tx-label"><small style="color:@ServiceColor(s)">● @s.Service</small><span>@s.Name</span></span>
+                            <span class="tx-label"><small style="color:@ServiceColor(s)">@s.Service</small><span>@s.Name</span></span>
                             @if (isCollapsed)
                             {
                                 <span class="tx-hidden-count mono @childAlertCss" title="@(childAlertTip is not null ? $"{hiddenCount} hidden · {childAlertTip}" : $"{hiddenCount} hidden child {(hiddenCount == 1 ? "span" : "spans")}")">+@hiddenCount</span>
-                            }
-                            else if (childAlert != SpanSpeed.Fast)
-                            {
-                                <span class="tx-child-dot @childAlertCss" title="@childAlertTip" aria-label="@childAlertTip"></span>
                             }
                             <span class="tx-row-actions">
                                 @if (hasChildren)
@@ -226,7 +226,7 @@
             <div class="tx-popover @(placeAbove ? "above" : "below")" style="@PopoverStyle(placeAbove)" role="tooltip">
                 <div class="tx-pop-body">
                     <div class="tx-pop-head">
-                        <span class="tx-pop-svc" style="color:@ServiceColor(h)">● @h.Service</span>
+                        <span class="tx-pop-svc" style="color:@ServiceColor(h)">@h.Service</span>
                         @if (!string.IsNullOrEmpty(h.Kind)) { <span class="tx-pop-chip">@h.Kind</span> }
                         @if (h.HttpStatus is { } status) { <span class="tx-pop-chip @(status >= 400 || h.IsError ? "bad" : "")">HTTP @status</span> }
                     </div>
@@ -302,6 +302,20 @@
 
     private string StepSelection => string.IsNullOrEmpty(Branch) ? "" : stepSpeeds.ContainsKey(Branch) ? Branch : "branch";
     private Task ChooseStep(string? id) => string.IsNullOrEmpty(id) ? Go(run, bee) : FocusBranch(id);
+
+    private static SpanSpeed ReasonSpeed(string reason) => reason switch
+    {
+        "failed" => SpanSpeed.Failed,
+        _ when reason.StartsWith("slowest ", StringComparison.Ordinal) => SpanSpeed.Slow,
+        _ => SpanSpeed.Neutral
+    };
+
+    private static string? AlertClass(SpanSpeed speed) => speed switch
+    {
+        SpanSpeed.Slow => "tx-slow",
+        SpanSpeed.Failed => "tx-failed",
+        _ => null
+    };
 
     private string StepLabel(TraceSpanViewDto step)
     {

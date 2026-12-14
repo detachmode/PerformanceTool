@@ -40,6 +40,16 @@ else
     <ScrollMemory Key="calls-window" />
     @{
         RenderFragment endpointList = @<aside class="cl-left" aria-label="Endpoints">
+        @if (hasRun && (endpoints.Endpoints.Count > 0 || selectedEndpoint != null))
+        {
+            <div class="cl-overview-pin">
+                <button type="button" class="cl-overview-nav @(selectedEndpoint is null ? "on" : "")"
+                        aria-pressed="@Aria.Bool(selectedEndpoint is null)" @onclick="SelectOverview">
+                    <AppIcon Name="chart" Size="20" />
+                    Endpoint overview
+                </button>
+            </div>
+        }
         <div class="cl-left-top">
             <div class="cl-search">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
@@ -84,21 +94,6 @@ else
                 </select>
             </div>
         </div>
-
-        @if (hasRun && endpoints.Endpoints.Count > 0)
-        {
-            <div class="cl-overview-pin">
-                <button type="button" class="cl-overview-nav @(selectedEndpoint is null ? "on" : "")" aria-pressed="@Aria.Bool(selectedEndpoint is null)" @onclick="SelectOverview">
-                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
-                        <path d="M4 6h14M4 12h9M4 18h12" />
-                    </svg>
-                    <span class="cl-overview-nav-text">
-                        <b>@(Phone.IsPhone ? "All endpoints" : "Overview")</b>
-                        <span class="muted tnum">p50 vs. p95 · @Format.Plural(sortedEndpoints.Count, "endpoint", "endpoints")</span>
-                    </span>
-                </button>
-            </div>
-        }
 
         @if (sortedEndpoints.Count > 0)
         {
@@ -229,6 +224,10 @@ else
                 <div class="cl-head-title">
                     @if (Phone.IsPhone)
                     {
+                        <button type="button" class="cl-overview-back" aria-label="Back to endpoint overview" @onclick="SelectOverview">
+                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12H4m7-7-7 7 7 7"/></svg>
+                            Overview
+                        </button>
                         <h1><button type="button" class="endpoint-picker" aria-haspopup="dialog" aria-expanded="@Aria.Bool(pickerOpen)" @onclick="OpenPicker">
                             @sum.Endpoint <span aria-hidden="true">⌄</span>
                         </button></h1>

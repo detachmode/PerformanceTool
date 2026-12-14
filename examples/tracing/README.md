@@ -16,7 +16,7 @@ Dev only: Elastic security is off and nothing is tuned for production.
 
 ## One-click run with .NET Aspire
 
-If you have .NET and Docker installed, the Aspire AppHost launches **Jaeger v2** (container) alongside **`payment-api`**, **`shop-api`**, and **`Beesharp`** (local processes) with the **Shop journey** preset ready to run:
+If you have .NET and Docker installed, the Aspire AppHost launches **Jaeger v2** (container) alongside **`payment-api`**, **`shop-api`**, and **`Beesharp`** (local processes) with the **Shop full mix** preset ready to run. Its **Full checkout** scenario pauses for one second in **Cart review delay** after viewing the cart. This step makes no calls and stays neutral in the trace waterfall.
 
 ```sh
 dotnet run --project examples/tracing/AppHost
@@ -25,9 +25,9 @@ dotnet run --project examples/tracing/AppHost
 | Service | URL |
 |---|---|
 | Aspire Dashboard | http://localhost:18888 |
-| Beesharp UI | http://localhost:5281 |
-| Jaeger UI | http://localhost:16686 |
-| `shop-api` | http://localhost:5290 |
+| Beesharp UI | https://localhost:7050 |
+| Jaeger UI | http://localhost:16687 |
+| `shop-api` | http://localhost:5292 |
 
 ## Run (Docker Compose)
 
