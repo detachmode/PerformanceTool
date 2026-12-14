@@ -2,6 +2,13 @@
 
 All notable changes to Beesharp are documented here.
 
+## v0.3.7 — 2026-12-14
+
+### Live Run Bar & Workspace UI Polish
+- **Compact live run bar:** Moved icon-only **Pause / Resume** and **Stop** buttons to the left of the Overview run bar beside **Elapsed**, and compacted the right-hand stats (`In flight`, `Bees/min`, `Failed`, `Slow`) so they take up less space on both desktop and mobile.
+- **Dock overview handles:** Hovering or dragging the left/right resize handles of the scenario Dock overview strip now shows the `ew-resize` cursor (`grab` inside the window, `pointer` outside).
+- **Consistent workspace controls:** Styled the `/calls` **Endpoint overview** button to match the neutral dark-slate active-row aesthetic across the app, and removed redundant `steps` icons from the scenario `Step` column header and `Steps` tabs.
+
 ## v0.3.6 — 2026-12-14
 
 ### Trace Explorer, Historical Run Navigation, Parameter Editor & Duration Picker

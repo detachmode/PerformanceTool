@@ -85,7 +85,8 @@ The duration slider uses the minimum and maximum from `[Range]`. The example abo
 a convenient span for the selected unit and you can type larger values.
 
 Choose `ms`, `s`, `min` or `h` to change the display while preserving the duration. In the editor a bare
-number uses the selected unit. You can also type `250ms`, `1.5s`, `1m 30s` or `00:01:30` in any unit.
+number uses the selected unit. You can also type `250ms`, `1.5s`, `1m 30s` or `00:01:30` in any unit,
+or open the stopwatch button for a popover picker with hours/minutes/seconds/milliseconds steppers and range-filtered quick presets.
 Clearing an optional `TimeSpan?` stores null. Enter `0s` for an explicit zero.
 
 ### 1.2 Multi-step scenarios (`Scenario.DefineSteps` with C# 15 `union`)
