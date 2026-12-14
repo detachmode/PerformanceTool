@@ -74,6 +74,7 @@ select option { color: var(--text); background: var(--panel); }
 @media (pointer: fine) and (forced-colors: none) {
     @supports (appearance: base-select) {
         select:not([multiple], [size]), select::picker(select) { appearance: base-select; }
+        select:not([multiple], [size]) { align-items: center; }
         select::picker-icon { display: none; }
         select::picker(select) {
             margin-block: 4px; padding: .3rem; max-height: min(22rem, 55dvh);
