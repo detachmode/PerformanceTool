@@ -1,0 +1,105 @@
+@using System.Globalization
+@using Beesharp.Services.Scenarios.Spec
+
+<button type="button" class="duration-trigger" aria-label="Pick @Label duration" title="Pick duration"
+        disabled="@Disabled" popovertarget="@popupId" aria-haspopup="dialog" @onclick="Open">
+    <svg class="yt-ico" viewBox="0 0 24 24" aria-hidden="true">
+        <circle cx="12" cy="14" r="8" /><path d="M10 2h4M12 2v3m6 3 2-2m-8 8 3-4" />
+    </svg>
+</button>
+<section class="duration-picker" id="@popupId" popover="auto" role="dialog" aria-label="Pick @Label duration"
+         @onclick:stopPropagation @onkeydown:stopPropagation>
+    <header>
+        <strong>@Label</strong>
+        <output aria-live="polite">@DurationFormat.Format(draft)</output>
+    </header>
+    <div class="duration-digits">
+        @foreach (var part in Parts)
+        {
+            var amount = PartValue(part);
+            <div class="duration-part">
+                <label for="@($"{popupId}-{part.Unit.Symbol}")">@part.Name</label>
+                <button type="button" aria-label="Increase @part.Name" disabled="@(draft >= Max)"
+                        @onclick="() => Adjust(part.Unit, 1)">
+                    <svg class="yt-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 15 6-6 6 6" /></svg>
+                </button>
+                <input id="@($"{popupId}-{part.Unit.Symbol}")" inputmode="numeric" type="text"
+                       value="@amount.ToString(part.Unit == DurationUnit.Milliseconds ? "D3" : "D2", CultureInfo.InvariantCulture)"
+                       aria-label="@part.Name" @onchange="e => SetPart(part, e)"
+                       @onkeydown="e => OnKey(part.Unit, e)" />
+                <button type="button" aria-label="Decrease @part.Name" disabled="@(draft <= Min)"
+                        @onclick="() => Adjust(part.Unit, -1)">
+                    <svg class="yt-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
+                </button>
+            </div>
+        }
+    </div>
+    @if (presets.Length > 0)
+    {
+        <div class="duration-presets" role="group" aria-label="Quick durations">
+            @foreach (var preset in presets)
+            {
+                <button type="button" aria-pressed="@Aria.Bool(draft == preset)" @onclick="() => draft = preset">@DurationFormat.Format(preset)</button>
+            }
+        </div>
+    }
+    <footer>
+        @if (AllowEmpty)
+        {
+            <button type="button" class="btn ghost small" popovertarget="@popupId" popovertargetaction="hide"
+                    disabled="@Disabled" @onclick="() => Apply.InvokeAsync(null)">Clear</button>
+        }
+        <span class="spacer"></span>
+        <button type="button" class="btn ghost small" popovertarget="@popupId" popovertargetaction="hide">Cancel</button>
+        <button type="button" class="btn primary small" popovertarget="@popupId" popovertargetaction="hide"
+                disabled="@Disabled" @onclick="() => Apply.InvokeAsync(draft)">Apply</button>
+    </footer>
+</section>
+
+@code {
+    [Parameter, EditorRequired] public string Label { get; set; } = "";
+    [Parameter] public TimeSpan? Value { get; set; }
+    [Parameter] public TimeSpan Min { get; set; }
+    [Parameter] public TimeSpan Max { get; set; }
+    [Parameter] public bool AllowEmpty { get; set; }
+    [Parameter] public bool Disabled { get; set; }
+    [Parameter] public EventCallback<TimeSpan?> Apply { get; set; }
+
+    private readonly string popupId = $"duration-{Guid.NewGuid():N}";
+    private TimeSpan draft;
+    private TimeSpan[] presets = [];
+    private static readonly (string Name, DurationUnit Unit, int Modulus)[] Parts =
+    [
+        ("Hours", DurationUnit.Hours, int.MaxValue), ("Minutes", DurationUnit.Minutes, 60),
+        ("Seconds", DurationUnit.Seconds, 60), ("Millis", DurationUnit.Milliseconds, 1000)
+    ];
+    private static readonly int[] CommonMs = [100, 250, 500, 1000, 5000, 10000, 30000, 60000];
+
+    private void Open()
+    {
+        draft = TimeSpan.FromTicks(Math.Clamp((Value ?? Min).Ticks, Min.Ticks, Max.Ticks));
+        presets = CommonMs.Select(ms => TimeSpan.FromMilliseconds(ms))
+            .Where(t => t >= Min && t <= Max).ToArray();
+    }
+
+    private long PartValue((string Name, DurationUnit Unit, int Modulus) part) =>
+        draft.Ticks / part.Unit.Ticks % part.Modulus;
+
+    private void Adjust(DurationUnit unit, long delta)
+    {
+        var ticks = draft.Ticks + (decimal)delta * unit.Ticks;
+        draft = TimeSpan.FromTicks((long)Math.Clamp(ticks, Min.Ticks, Max.Ticks));
+    }
+
+    private void SetPart((string Name, DurationUnit Unit, int Modulus) part, ChangeEventArgs e)
+    {
+        if (int.TryParse(e.Value?.ToString(), out var value) && value >= 0)
+            Adjust(part.Unit, value - PartValue(part));
+    }
+
+    private void OnKey(DurationUnit unit, KeyboardEventArgs e)
+    {
+        if (e.Key == "ArrowUp") Adjust(unit, 1);
+        if (e.Key == "ArrowDown") Adjust(unit, -1);
+    }
+}

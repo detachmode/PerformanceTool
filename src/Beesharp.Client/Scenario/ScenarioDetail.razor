@@ -309,6 +309,10 @@
     private int lastJumpVersion;
 
     private RenderFragment ToolButtons => @<text>
+        @if (Index < Snapshot.Plan.Scenarios.Count)
+        {
+            <ScenarioDescription Popup="true" Text="@(Catalog.Find(Snapshot.Plan.Scenarios[Index].ScenarioId)?.Description)" />
+        }
         <button type="button" class="icon-btn sm" @onclick="() => Logs.Show(entry: Index)" title="Open logs filtered to @Snapshot.Labels[Index]" aria-label="Open logs of @Snapshot.Labels[Index]">
             <svg class="yt-ico sm" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="15" rx="3" /><path d="M7.5 9.5h9M7.5 13h6M7.5 16h3.5" /></svg>
         </button>

@@ -32,7 +32,12 @@ Scenario.Define<SearchParams>("Catalog Search", async (p, ctx) =>
 
     ctx.Logger.LogInformation("Search for {Query} returned {Status}", p.Query, (int)response.StatusCode);
 })
-.WithDescription("Searches the product catalog and verifies HTTP 200.")
+.WithDescription("""
+    Searches the **product catalog**.
+
+    - Uses `Query` as the search term.
+    - Requests up to `PageSize` products.
+    """)
 .SlowAbove(TimeSpan.FromMilliseconds(350))
 .OnStartup(async (p, ctx) =>
 {
@@ -47,6 +52,41 @@ Scenario.Define<SearchParams>("Catalog Search", async (p, ctx) =>
     await Task.CompletedTask;
 });
 ```
+
+Use `.WithDescription(...)` on `Scenario.Define` or `Scenario.DefineSteps`, or override `Description` on a compiled scenario.
+The first line previews the scenario in the picker. The full text supports headings, emphasis, lists, code and HTTP(S) links.
+Save the script to see the formatted description above **Parameters** in **Try**. During a run, select the info button
+on the scenario page or inspect its parameters from the overview. Past runs show the current definition's description.
+
+Use `[property: Advanced]` from `Beesharp.Services.Scenarios.Spec` on record parameters to group them under **Advanced**.
+Parameter help from `[Description]` stays plain text.
+
+Use `Display.GroupName` to put related fields in a collapsible section in both Try and plan settings.
+Fields stay at their original JSON paths. A section appears at the first matching field, separately
+within the main and advanced areas.
+
+```csharp
+using System.ComponentModel.DataAnnotations;
+
+public class TimingParameters
+{
+    [Display(GroupName = "Timing", Name = "Think time")]
+    [Range(typeof(TimeSpan), "00:00:00.100", "00:00:01")]
+    public TimeSpan ThinkTime { get; set; } = TimeSpan.FromMilliseconds(250);
+
+    [Display(GroupName = "Timing", Description = "Leave empty to use the service default.")]
+    public TimeSpan? Timeout { get; set; }
+}
+```
+
+For positional records, write `[property: Display(GroupName = "Timing")]` on each parameter.
+The duration slider uses the minimum and maximum from `[Range]`. The example above allows 100 ms through
+1 second, inclusive. Use standard TimeSpan strings in the attribute. Without a range, the slider offers
+a convenient span for the selected unit and you can type larger values.
+
+Choose `ms`, `s`, `min` or `h` to change the display while preserving the duration. In the editor a bare
+number uses the selected unit. You can also type `250ms`, `1.5s`, `1m 30s` or `00:01:30` in any unit.
+Clearing an optional `TimeSpan?` stores null. Enter `0s` for an explicit zero.
 
 ### 1.2 Multi-step scenarios (`Scenario.DefineSteps` with C# 15 `union`)
 

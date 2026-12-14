@@ -8,11 +8,8 @@ try {
     for (const width of [1120, 390]) {
         const page = await browser.newPage({ ignoreHTTPSErrors: true, viewport: { width, height: 893 } });
         await page.addInitScript(() => localStorage.setItem('perftool.fakeMode', 'true'));
-        await page.goto(base);
+        await page.goto(`${base}/environments`);
         await page.locator('#boot-splash').waitFor({ state: 'detached' });
-        if (await page.locator('.workspace-toggle:visible').count())
-            await page.locator('.workspace-toggle:visible').click();
-        await page.locator('a[href="environments"]:visible').first().click();
         const original = page.locator('.env-item[title="Staging"]');
         await original.click();
         const name = page.locator('#env-name');

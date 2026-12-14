@@ -9,6 +9,56 @@ public class ParameterSpecTests
 {
     private static FieldSpec Field<T>(string jsonName) => ParameterSpec.For(typeof(T)).Fields.Single(f => f.JsonName == jsonName);
 
+    public sealed class TimingParameters
+    {
+        [Display(GroupName = "Timing", Name = "Pause")]
+        [Range(typeof(TimeSpan), "00:00:00.100", "00:00:01")]
+        public TimeSpan Delay { get; set; } = TimeSpan.FromMilliseconds(500);
+
+        [Display(GroupName = "Timing")]
+        public TimeSpan? Timeout { get; set; }
+    }
+
+    [Fact]
+    public void Timing_groups_round_trip_without_changing_preset_keys_or_nulls()
+    {
+        var spec = ParameterSpec.For(typeof(TimingParameters));
+        var schema = spec.ToJsonSchema();
+        var wire = JsonNode.Parse(schema.ToJsonString())!.AsObject();
+        wire["properties"]!["delay"]!.AsObject().Remove("x-editor");
+        var remote = ParameterSpec.FromJsonSchema(wire);
+        Assert.All(remote.Fields, field =>
+        {
+            Assert.Equal("Timing", field.GroupName);
+            Assert.Equal(FieldKind.Duration, field.Kind);
+        });
+        var values = remote.DefaultJson();
+        Assert.Equal("00:00:00.5000000", values["delay"]!.GetValue<string>());
+        Assert.True(values.ContainsKey("timeout"));
+        Assert.Null(values["timeout"]);
+        Assert.False(values.ContainsKey("Timing"));
+        values["timeout"] = "1m 30s";
+        var bound = Assert.IsType<TimingParameters>(spec.Bind(values));
+        Assert.Equal(TimeSpan.FromSeconds(90), bound.Timeout);
+        Assert.Equal(TimeSpan.FromMilliseconds(500), bound.Delay);
+    }
+
+    [Theory]
+    [InlineData("99ms", false)]
+    [InlineData("100ms", true)]
+    [InlineData("1s", true)]
+    [InlineData("1001ms", false)]
+    public void Duration_bounds_match_in_typed_and_remote_scenarios(string delay, bool valid)
+    {
+        var spec = ParameterSpec.For(typeof(TimingParameters));
+        var remote = ParameterSpec.FromJsonSchema(JsonNode.Parse(spec.ToJsonSchema().ToJsonString())!.AsObject());
+        Assert.Equal(TimeSpan.FromMilliseconds(100), remote.Fields[0].MinDuration);
+        Assert.Equal(TimeSpan.FromSeconds(1), remote.Fields[0].MaxDuration);
+        var json = new JsonObject { ["delay"] = delay };
+        Assert.Equal(valid, spec.Validate(json).Count == 0);
+        Assert.Equal(valid, remote.Validate(json).Count == 0);
+    }
+
     [Fact]
     public void Editor_kinds_are_derived_from_property_types_and_attributes()
     {
@@ -143,6 +193,9 @@ public class ParameterSpecTests
     public void Json_schema_describes_types_ranges_and_editors()
     {
         var schema = ParameterSpec.For(typeof(CustomRequestParameters)).ToJsonSchema();
+        var remote = ParameterSpec.FromJsonSchema(schema);
+        Assert.True(remote.Fields.Single(f => f.JsonName == "headers").Advanced);
+        Assert.False(remote.Fields.Single(f => f.JsonName == "url").Advanced);
         var props = schema["properties"]!;
         Assert.Equal("uri", props["url"]!["format"]!.GetValue<string>());
         Assert.Equal(7, props["method"]!["enum"]!.AsArray().Count);
@@ -167,6 +220,9 @@ public class ParameterSpecTests
     }
 
     [Theory]
+    [InlineData("NaN")]
+    [InlineData("1e400")]
+    [InlineData("999999999999999999h")]
     [InlineData("soon")]
     [InlineData("5 parsecs")]
     [InlineData("")]

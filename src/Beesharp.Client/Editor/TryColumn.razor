@@ -17,11 +17,27 @@
         }
     </div>
 
+    <ScenarioDescription @key="Spec" Text="@Description" Expanded="@(Live is null)" />
+
     @if (Spec is { Fields.Count: > 0 } spec && Params is not null)
     {
         <details class="ed-params" open="@(Live is null)">
             <summary><AppIcon Name="parameters" Size="16" /> Parameters</summary>
-            <div class="form param-grid"><ParameterEditor Spec="spec" Values="Params" Disabled="@Busy" IdPrefix="script-test" /></div>
+            @if (spec.Fields.Any(f => !f.Advanced))
+            {
+                <div class="form param-grid">
+                    <ParameterEditor Spec="spec" Show="FieldFilter.Essential" Values="Params" Disabled="@Busy" IdPrefix="script-test" />
+                </div>
+            }
+            @if (spec.Fields.Any(f => f.Advanced))
+            {
+                <details class="ed-advanced" open>
+                    <summary>Advanced</summary>
+                    <div class="form param-grid">
+                        <ParameterEditor Spec="spec" Show="FieldFilter.Advanced" Values="Params" Disabled="@Busy" IdPrefix="script-test" />
+                    </div>
+                </details>
+            }
         </details>
     }
 
@@ -143,6 +159,7 @@
     [Parameter] public string? EnvName { get; set; }
     /// <summary>What to say before the first Try.</summary>
     [Parameter] public string Hint { get; set; } = "";
+    [Parameter] public string? Description { get; set; }
     [Parameter] public ParameterSpec? Spec { get; set; }
     [Parameter] public JsonObject? Params { get; set; }
     [Parameter] public EventCallback OnRun { get; set; }

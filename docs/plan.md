@@ -8,8 +8,10 @@ Until the user is happy with the UI/UX, we build **UI drafts only, with fake dat
 work). The drafts are now the main pages of the Blazor WebAssembly client (`/`, `/editor`), driven by `FakeRunSource`; they are published to GitHub Pages. Iterate draft → screenshot → user feedback.
 
 ## Agent queue
-
-- **Done (0090)** Open historical runs during a live run and return via the live status button or Runs page.
+- **Done (2026-12-14)** TimeSpan sliders with unit selection, declared bounds and custom picker in generated parameter editors ([0093](brain/0093-duration-parameters.md)).
+- **Done (2026-12-14)** Named parameter groups, optional durations and shared input and dropdown styles ([0092](brain/0092-parameter-sections-and-controls.md)).
+- **Done (2026-12-14)** Grouped parameters and quieter help in the code editor, with Markdown descriptions in the editor and run views ([0091](brain/0091-scenario-descriptions.md)).
+- **Done (0090)** Open historical runs during a live run and return via the live status button or Runs page ([0090](brain/0090-history-during-live-runs.md)).
 - **Done (2026-12-12)** 3D performance investigation with camera gestures, playback, endpoint comparisons and load analysis ([0085](brain/0085-performance-views.md)).
 - **Now (C, user request 2026-11-28):** one card look for the Overview's scenario cards in view and edit mode: same rounded corners, same header (name, subtitle on the next line), and a slight centered radial gradient behind the header so it stands out from the rest of the card (the user overrides brain 0018's "no gradients" here).
 - **Done (D, user request 2026-11-27):** non-linear duration slider (`DurationScale`, `Shared/DurationSlider`), value as time, typed forms, unit marks, usual-durations menu (0073). Screenshots `docs/screenshots/2026-11-27-duration-slider/`.

@@ -71,6 +71,9 @@ public sealed class FieldSpec
     /// <summary>The display label shown in the editor, validation messages, and summaries.</summary>
     public required string Label { get; init; }
 
+    /// <summary>Optional visual section from DisplayAttribute.GroupName. Does not change the JSON path.</summary>
+    public string? GroupName { get; init; }
+
     /// <summary>The derived editor control kind for this field.</summary>
     public required FieldKind Kind { get; init; }
 
@@ -91,6 +94,12 @@ public sealed class FieldSpec
 
     /// <summary>Optional inclusive maximum numeric value from <see cref="RangeAttribute"/> or JSON Schema <c>maximum</c>.</summary>
     public double? Max { get; init; }
+
+    /// <summary>Inclusive duration bounds, separate from numeric JSON Schema constraints.</summary>
+    public TimeSpan? MinDuration { get; init; }
+
+    /// <summary>Inclusive upper bound for a duration.</summary>
+    public TimeSpan? MaxDuration { get; init; }
 
     /// <summary>Selectable options when <see cref="Kind"/> is <see cref="FieldKind.Choice"/>.</summary>
     public IReadOnlyList<ChoiceOption> Options { get; init; } = [];
@@ -200,6 +209,7 @@ public sealed partial class ParameterSpec
         else
             kind = baseType switch
             {
+                "string" when ps["format"]?.GetValue<string>() == "timespan" => FieldKind.Duration,
                 "boolean" => FieldKind.Toggle,
                 "integer" => FieldKind.Integer,
                 "number" => FieldKind.Number,
@@ -224,6 +234,8 @@ public sealed partial class ParameterSpec
             Label = ps["title"]?.GetValue<string>() ?? Humanize(jsonName),
             Description = ps["description"]?.GetValue<string>(),
             Kind = kind,
+            GroupName = ps["x-group"]?.GetValue<string>(),
+            Advanced = ps["x-advanced"]?.GetValue<bool>() ?? false,
             Required = isRequired,
             Nullable = nullable,
             Min = min,
@@ -231,6 +243,8 @@ public sealed partial class ParameterSpec
             Options = options,
             Children = children,
             ItemsAreUrls = itemsAreUrls,
+            MinDuration = ps["x-duration-min"]?.Deserialize<TimeSpan>(),
+            MaxDuration = ps["x-duration-max"]?.Deserialize<TimeSpan>(),
             SchemaDefault = ps["default"]?.DeepClone(),
         };
     }
@@ -274,6 +288,7 @@ public sealed partial class ParameterSpec
         var isNullableRef = !t.IsValueType && IsNullableReference(p);
         var isUrl = p.IsDefined(typeof(HttpUrlAttribute));
         double? min = null, max = null;
+        TimeSpan? minDuration = null, maxDuration = null;
         IReadOnlyList<ChoiceOption> options = [];
         ParameterSpec? children = null;
 
@@ -303,7 +318,18 @@ public sealed partial class ParameterSpec
             kind = !integer ? FieldKind.Number : max - min <= 20 ? FieldKind.Slider : FieldKind.Integer;
         }
         else if (t == typeof(TimeSpan))
+        {
             kind = FieldKind.Duration;
+            if (range?.OperandType == typeof(TimeSpan))
+            {
+                static TimeSpan Bound(object bound) => bound is TimeSpan t ? t
+                    : TimeSpan.Parse((string)bound, CultureInfo.InvariantCulture);
+                minDuration = Bound(range.Minimum).Add(TimeSpan.FromTicks(range.MinimumIsExclusive ? 1 : 0));
+                maxDuration = Bound(range.Maximum).Subtract(TimeSpan.FromTicks(range.MaximumIsExclusive ? 1 : 0));
+                if (minDuration > maxDuration)
+                    throw new InvalidOperationException($"Empty duration range on {p.Name}.");
+            }
+        }
         else if (IsStringList(t))
             kind = FieldKind.List;
         else if (t == typeof(Dictionary<string, string>))
@@ -325,6 +351,7 @@ public sealed partial class ParameterSpec
             Property = p,
             JsonName = p.GetCustomAttribute<JsonPropertyNameAttribute>()?.Name ?? JsonNamingPolicy.CamelCase.ConvertName(p.Name),
             Label = display?.GetName() ?? Humanize(p.Name),
+            GroupName = display?.GetGroupName(),
             Description = desc,
             Placeholder = display?.GetPrompt(),
             Kind = kind,
@@ -334,6 +361,8 @@ public sealed partial class ParameterSpec
             Max = max,
             Options = options,
             Children = children,
+            MinDuration = minDuration,
+            MaxDuration = maxDuration,
             ItemsAreUrls = kind == FieldKind.List && isUrl,
             Advanced = p.IsDefined(typeof(AdvancedAttribute)),
         };
@@ -392,7 +421,7 @@ public sealed partial class ParameterSpec
                 FieldKind.List => new JsonArray(),
                 FieldKind.KeyValue => new JsonObject(),
                 FieldKind.Choice => f.Options.FirstOrDefault()?.Value ?? "",
-                FieldKind.Duration => "00:00:00",
+                FieldKind.Duration => f.Nullable ? null : "00:00:00",
                 _ => f.Nullable ? null : "",
             };
         }
@@ -569,6 +598,13 @@ public sealed partial class ParameterSpec
                     list.Add($"{f.Label} is required.");
                 }
             }
+            if (f.Kind == FieldKind.Duration && node is JsonValue durationNode &&
+                durationNode.TryGetValue<string>(out var text) &&
+                (!DurationFormat.TryParse(text, out var duration) || duration < f.MinDuration || duration > f.MaxDuration))
+            {
+                if (!map.TryGetValue(key, out var list)) map[key] = list = [];
+                list.Add($"{f.Label} is not a valid duration within the allowed range.");
+            }
             if ((f.Min is not null || f.Max is not null) && node is JsonValue nv && TryGetNumber(nv, out var num))
             {
                 if (f.Min is { } mn && num < mn || f.Max is { } mx && num > mx)
@@ -683,6 +719,8 @@ public sealed partial class ParameterSpec
             var schema = f.Kind == FieldKind.Group ? f.Children!.ToJsonSchema() : FieldSchema(f);
             schema["title"] = f.Label;
             if (f.Description is not null) schema["description"] = f.Description;
+            if (!string.IsNullOrWhiteSpace(f.GroupName)) schema["x-group"] = f.GroupName;
+            if (f.Advanced) schema["x-advanced"] = true;
             schema["x-editor"] = f.Kind.ToString().ToLowerInvariant();
             if (f.Kind != FieldKind.Group && f.Kind != FieldKind.Secret && defaults[f.JsonName] is { } d) schema["default"] = d.DeepClone();
             properties[f.JsonName] = schema;
@@ -716,6 +754,8 @@ public sealed partial class ParameterSpec
             FieldKind.KeyValue => new() { ["type"] = "object", ["additionalProperties"] = new JsonObject { ["type"] = "string" } },
             _ => new() { ["type"] = "string" },
         };
+        if (f.MinDuration is { } lower) s["x-duration-min"] = lower.ToString("c", CultureInfo.InvariantCulture);
+        if (f.MaxDuration is { } upper) s["x-duration-max"] = upper.ToString("c", CultureInfo.InvariantCulture);
         if (f.Min is { } min) s["minimum"] = min;
         if (f.Max is { } max) s["maximum"] = max;
         if (f.Kind == FieldKind.List && f.Required) s["minItems"] = 1;

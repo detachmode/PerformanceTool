@@ -128,3 +128,6 @@ What follows from it: limits, things to keep in mind, follow-up work.
 | [0088](0088-retention-and-network-events.md) | DuckDB bulk deletions and optional HTTP network events | Implemented |
 | [0089](0089-trace-step-navigation.md) | Neutral waits, service colours, step isolation and trace ID search | Accepted |
 | [0090](0090-history-during-live-runs.md) | Inspect stored results while tracking and returning to an active run | Accepted |
+| [0091](0091-scenario-descriptions.md) | Markdown scenario descriptions and grouped editor parameters | Implemented |
+| [0092](0092-parameter-sections-and-controls.md) | Named parameter groups, nullable durations and shared form controls | Implemented |
+| [0093](0093-duration-parameters.md) | Duration parameter sliders, unit selection, range limits and custom picker | Implemented |

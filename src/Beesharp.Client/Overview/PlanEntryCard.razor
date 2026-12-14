@@ -64,7 +64,7 @@
 
     @if (InspectMode && !string.IsNullOrWhiteSpace(Scenario?.Description))
     {
-        <p class="pe-card-desc" title="@Scenario.Description">@Scenario.Description</p>
+        <ScenarioDescription Text="@Scenario.Description" Expanded="true" />
     }
 
     <div class="sc-body">
@@ -147,6 +147,7 @@
             if (v.GetValueKind() == JsonValueKind.Number) return v.ToJsonString();
             if (v.TryGetValue<string>(out var s))
             {
+                if (kind == FieldKind.Duration && DurationFormat.TryParse(s, out var duration)) return DurationFormat.Format(duration);
                 if (kind == FieldKind.Secret) return s.Length > 0 ? "••••" : "—";
                 return string.IsNullOrEmpty(s) ? "—" : s;
             }

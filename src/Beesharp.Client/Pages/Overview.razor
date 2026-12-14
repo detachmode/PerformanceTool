@@ -386,7 +386,7 @@
                             <div class="detail-body pe-insp-body" @key="c">
                                 @if (!string.IsNullOrWhiteSpace(scenario.Description))
                                 {
-                                    <p class="pe-insp-desc" title="@scenario.Description">@scenario.Description</p>
+                                    <ScenarioDescription Text="@scenario.Description" />
                                 }
                                 <div class="pe-sec-head">
                                     <span class="pe-sec-title"><AppIcon Name="gauge" Size="17" />Identity &amp; Spawning</span>
@@ -630,7 +630,7 @@
                                     </span>
                                     @if (!string.IsNullOrWhiteSpace(chosen.Description))
                                     {
-                                        <span class="pe-add-desc">@chosen.Description</span>
+                                        <span class="pe-add-desc">@MarkdownBlock.Preview(chosen.Description)</span>
                                     }
                                 </button>
                             </li>

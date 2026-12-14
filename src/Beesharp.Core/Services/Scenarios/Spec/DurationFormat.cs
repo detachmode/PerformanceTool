@@ -15,12 +15,19 @@ public static partial class DurationFormat
     /// <returns><see langword="true"/> if <paramref name="text"/> was parsed successfully; otherwise, <see langword="false"/>.</returns>
     public static bool TryParse(string? text, out TimeSpan value)
     {
+        try { return TryParseCore(text, out value); }
+        catch (OverflowException) { value = default; return false; }
+    }
+
+    private static bool TryParseCore(string? text, out TimeSpan value)
+    {
         value = default;
         text = text?.Trim();
         if (string.IsNullOrEmpty(text)) return false;
 
         if (double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var ms))
         {
+            if (!double.IsFinite(ms)) return false;
             value = TimeSpan.FromMilliseconds(ms);
             return true;
         }
@@ -54,7 +61,7 @@ public static partial class DurationFormat
         if (t == TimeSpan.Zero) return "0s";
         if (t.TotalSeconds < 1) return string.Create(CultureInfo.InvariantCulture, $"{t.TotalMilliseconds:0.###}ms");
         if (t.TotalMinutes < 1) return string.Create(CultureInfo.InvariantCulture, $"{t.TotalSeconds:0.###}s");
-        var minutes = (int)t.TotalMinutes;
+        var minutes = (long)t.TotalMinutes;
         var rest = t - TimeSpan.FromMinutes(minutes);
         return rest == TimeSpan.Zero ? $"{minutes}m" : $"{minutes}m {Format(rest)}";
     }

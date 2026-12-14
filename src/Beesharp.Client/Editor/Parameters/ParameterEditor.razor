@@ -6,13 +6,37 @@
 @using Beesharp.Services.Environments
 @using Beesharp.Services.Scenarios.Spec
 
-@foreach (var f in Spec.Fields)
+@{
+    var visible = Spec.Fields.Where(f => Show == FieldFilter.All || f.Advanced == (Show == FieldFilter.Advanced));
+    var groups = visible.Where(f => !string.IsNullOrWhiteSpace(f.GroupName)).ToLookup(f => f.GroupName!);
+}
+@foreach (var field in visible)
 {
-    var field = f;
-    if (Show == FieldFilter.Essential && field.Advanced || Show == FieldFilter.Advanced && !field.Advanced) continue;
-    var id = $"{IdPrefix}-{field.JsonName}";
-    var fieldErrors = Errors is not null && Errors.TryGetValue(ErrorPrefix + field.JsonName, out var fe) ? fe : null;
-    <div class="field @(field.Wide ? "wide" : "") @(fieldErrors is null ? "" : "is-invalid") kind-@field.Kind.ToString().ToLowerInvariant()" data-field="@field.JsonName" data-fid="@id">
+    if (string.IsNullOrWhiteSpace(field.GroupName))
+    {
+        @RenderField(field)
+    }
+    else if (groups[field.GroupName].First() == field)
+    {
+        <details @key="field.GroupName" class="group wide" open>
+            <summary>@field.GroupName</summary>
+            <div class="group-body">
+                @foreach (var member in groups[field.GroupName])
+                {
+                    @RenderField(member)
+                }
+            </div>
+        </details>
+    }
+}
+
+@code {
+    private RenderFragment RenderField(FieldSpec field) => @<text>
+    @{
+        var id = $"{IdPrefix}-{field.JsonName}";
+        var fieldErrors = Errors is not null && Errors.TryGetValue(ErrorPrefix + field.JsonName, out var fe) ? fe : null;
+    }
+    <div @key="field" class="field @(field.Wide ? "wide" : "") @(fieldErrors is null ? "" : "is-invalid") kind-@field.Kind.ToString().ToLowerInvariant()" data-field="@field.JsonName" data-fid="@id">
         @if (field.Kind is not (FieldKind.Toggle or FieldKind.Group))
         {
             <label for="@id">
@@ -103,7 +127,7 @@
                 </div>
                 break;
             case FieldKind.Duration:
-                <DurationInput Id="@id" Value="@Duration(field)" Disabled="Disabled" ValueChanged="v => SetDuration(field, v)" OnCommit="Committed" />
+                <DurationInput Id="@id" Field="field" Value="@Duration(field)" AllowEmpty="@(field.Nullable && !field.Required)" Disabled="Disabled" ValueChanged="v => SetDuration(field, v)" OnCommit="Committed" />
                 break;
             case FieldKind.List:
                 <ListEditor Id="@id" Items="@Array(field)" Urls="field.ItemsAreUrls" Disabled="Disabled" OnEdited="Edited" OnCommit="Committed" />
@@ -129,9 +153,8 @@
             <small class="help">@field.Description</small>
         }
     </div>
-}
+    </text>;
 
-@code {
     [Parameter, EditorRequired] public ParameterSpec Spec { get; set; } = default!;
     /// <summary>The stored values (preset format). Edited in place.</summary>
     [Parameter, EditorRequired] public JsonObject Values { get; set; } = default!;
@@ -190,10 +213,10 @@
         return Edited.InvokeAsync();
     }
 
-    private TimeSpan Duration(FieldSpec f) =>
-        TimeSpan.TryParse(Str(f), CultureInfo.InvariantCulture, out var t) ? t : TimeSpan.Zero;
+    private TimeSpan? Duration(FieldSpec f) =>
+        DurationFormat.TryParse(Str(f), out var t) ? t : f.Nullable ? null : TimeSpan.Zero;
 
-    private Task SetDuration(FieldSpec f, TimeSpan value) { Values[f.JsonName] = value.ToString("c", CultureInfo.InvariantCulture); return Edited.InvokeAsync(); }
+    private Task SetDuration(FieldSpec f, TimeSpan? value) { Values[f.JsonName] = value?.ToString("c", CultureInfo.InvariantCulture); return Edited.InvokeAsync(); }
 
     private JsonArray Array(FieldSpec f)
     {
