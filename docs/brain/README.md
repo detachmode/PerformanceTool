@@ -132,3 +132,4 @@ What follows from it: limits, things to keep in mind, follow-up work.
 | [0092](0092-parameter-sections-and-controls.md) | Named parameter groups, nullable durations and shared form controls | Implemented |
 | [0093](0093-duration-parameters.md) | Duration parameter sliders, unit selection, range limits and custom picker | Implemented |
 | [0094](0094-parameter-cards.md) | Stacked parameter groups, description previews and per-property plan card visibility | Implemented |
+| [0095](0095-plan-grid.md) | Responsive plan cards and independent scrolling in the parameter editor | Implemented |

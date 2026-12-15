@@ -49,6 +49,15 @@ function inspect() {
       if (overlap(items[i].getBoundingClientRect(), items[j].getBoundingClientRect())) problems.push(`${sel}: ${name(items[i])} overlaps ${name(items[j])}`);
     }
   }
+  const grid = document.querySelector('.pe-grid');
+  if (grid && vis(grid)) {
+    const columns = getComputedStyle(grid).gridTemplateColumns.split(' ').length;
+    if (columns > 4 || (grid.clientWidth >= 1200 && columns !== 4))
+      problems.push(`unexpected plan grid: ${columns} columns at ${grid.clientWidth}px`);
+    const panel = document.querySelector('.ed-side.open');
+    if (vw > 860 && panel && grid.getBoundingClientRect().right > panel.getBoundingClientRect().left + 1)
+      problems.push('plan cards run under the settings panel');
+  }
   // Fixed side panels: from the header to the window bottom, no gap.
   const top = document.querySelector('.run-context') ?? document.querySelector('.top');
   const topBottom = top ? top.getBoundingClientRect().bottom : 0;

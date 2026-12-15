@@ -729,15 +729,21 @@ label { font-size: .74rem; color: var(--muted); }
 .duration-trigger:hover, .duration-trigger:has(+ :popover-open), .duration-part button:hover:not(:disabled) {
     background: var(--selected); color: var(--title);
 }
+/* Keep wheel and touch scrolling inside the active editor surface at either edge. */
+.duration-picker, .pe-insp-body, .ed-try { overscroll-behavior-y: contain; }
 .duration-picker {
     position: fixed; inset: 0; margin: auto; width: min(23.5rem, calc(100vw - 1.25rem));
     max-height: calc(100dvh - 1.5rem); overflow: auto; padding: 1rem;
     color: var(--text); background: var(--panel); border: 1px solid var(--border-hi);
     border-radius: 12px; box-shadow: 0 14px 44px #0009; font-size: .85rem;
 }
-@supports (position-area: left center) {
+@supports (position-area: left) and (align-self: anchor-center) {
     @media (min-width: 761px) and (min-height: 480px) {
-        .duration-picker { inset: auto; position-area: left center; margin: 0 .65rem; position-try-fallbacks: flip-inline; }
+        /* Use the full viewport height so alignment can shift at either edge. */
+        .duration-picker {
+            inset: auto; position-area: left; align-self: anchor-center;
+            margin: .75rem .65rem; position-try-fallbacks: flip-inline;
+        }
     }
 }
 .duration-picker header, .duration-picker footer { display: flex; align-items: center; gap: .5rem; }
@@ -857,12 +863,15 @@ html.phone .duration-trigger { flex-basis: 2.4rem; }
 .ed-side { position: fixed; top: var(--top-h); right: 0; bottom: 0; width: var(--ed-side); z-index: 64; display: flex; flex-direction: column; background: var(--panel); border-left: 1px solid var(--border); box-shadow: -8px 0 28px rgba(0, 0, 0, 0.45); overflow: hidden; transform: translateX(100%); opacity: 0; visibility: hidden; pointer-events: none; transition: transform .2s cubic-bezier(0.2, 0.8, 0.2, 1), opacity .16s ease, visibility 0s linear .2s; }
 .ed-side.open { transform: translateX(0); opacity: 1; visibility: visible; pointer-events: auto; transition: transform .2s cubic-bezier(0.2, 0.8, 0.2, 1), opacity .16s ease, visibility 0s linear 0s; }
 .ed-side .ed-panel-in { display: flex; flex-direction: column; min-height: 0; flex: 1 1 auto; }
-.page.editor { transition: margin-right .2s cubic-bezier(0.2, 0.8, 0.2, 1); }
-.page.ed-side-open { margin-right: max(0px, calc(var(--ed-side) - max(0px, (100vw - 1280px) / 2) - .25rem)); }
+/* Center the plan in the space left by the rail, assistant and settings panel. */
+@media (min-width: 861px) {
+    .main:has(> .page.editor) { max-width: none; transition: padding-right .2s cubic-bezier(0.2, 0.8, 0.2, 1); }
+    .main:has(> .page.ed-side-open) { padding-right: calc(1.5rem + var(--ed-side)); }
+    .page.editor { max-width: 96rem; margin-inline: auto; }
+}
 .ed-side .btn { white-space: nowrap; flex: none; }
 .shell.asst-open .ed-side { right: var(--asst-w); }
-.shell.asst-open .page.ed-side-open { margin-right: var(--ed-side); }
-@media (max-width: 860px) { .ed-side { width: min(100%, 420px); } .page.ed-side-open { margin-right: 0; } }
+@media (max-width: 860px) { .ed-side { width: min(100%, 420px); } }
 html.phone .ed-side { position: static; width: auto; box-shadow: none; border: 0; flex: 1 1 auto; min-height: 0; z-index: auto; transform: none; opacity: 1; visibility: visible; pointer-events: auto; transition: none; }
 html.phone .ed-sheet .sheet-body { display: flex; flex-direction: column; min-height: 0; }
 .add-menu.inline { border: 0; background: transparent; padding: .45rem; }
@@ -2663,8 +2672,12 @@ html.phone .pe-undo-toast { bottom: calc(var(--bot) + .75rem); }
 .pe-plan-pill:disabled { opacity: .45; cursor: default; }
 
 /* Compact technical scenario boxes: stable 3-column desktop grid so opening the side panel never reflows columns */
-.pe-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .65rem; align-items: stretch; }
-@media (max-width: 1020px) { .pe-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.pe-grid {
+    --card-gap: .65rem;
+    --four-across: calc((100% - 3 * var(--card-gap)) / 4);
+    display: grid; gap: var(--card-gap);
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, max(17rem, var(--four-across))), 1fr));
+}
 .pe-card { background: var(--bee-shell-bg); border: 1px solid var(--border); border-left: 2.5px solid rgba(204, 204, 220, 0.22); border-radius: 9px; padding: 0; display: flex; flex-direction: column; cursor: pointer; overflow: hidden; transition: background-color .12s, border-color .12s, box-shadow .12s; min-width: 0; }
 .pe-card:hover { background: #282c35; border-color: rgba(227, 228, 236, 0.24); border-left-color: var(--muted); }
 .pe-card.selected { background: var(--panel); border-color: color-mix(in srgb, var(--inspect) 55%, var(--panel)); border-left-color: var(--inspect); }
@@ -3335,9 +3348,6 @@ html.phone .cmp-y-head, html.phone .cmp-y-cell { max-width: 145px; }
 
 /* Desktop inspection and setup. Leave phone controls and virtual list row heights intact. */
 @media (min-width: 961px) {
-    /* The main column is centered in the space left by the workspace rail. */
-    .page.ed-side-open { margin-right: max(0px, calc(var(--ed-side) - max(0px, (100vw - var(--rail, 0px) - 1280px) / 2))); }
-    .ed-side-open .pe-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 17rem), 1fr)); }
     .run-overview .preset-bar { margin-bottom: .5rem; }
     .run-metrics { padding: .4rem .7rem; margin-bottom: .65rem; border-radius: 8px; }
     .scenario-heading { margin: .65rem 0 .5rem; }

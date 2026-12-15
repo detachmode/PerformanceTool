@@ -2,6 +2,14 @@
 
 All notable changes to Beesharp are documented here.
 
+## v0.3.9 — 2026-12-15
+
+### Plan layout and parameter scrolling
+
+- The plan editor centers up to four scenario cards per row and caps the content width at 96 rem. Opening the settings panel uses the same grid rules, so it can no longer increase the column count.
+- The duration picker stays within the viewport when opened near the bottom of the screen.
+- Scrolling past the end of the parameter list or duration picker leaves the underlying page in place.
+
 ## v0.3.8 — 2026-12-15
 
 ### Scenario settings and plan cards
