@@ -2,6 +2,12 @@
 
 All notable changes to Beesharp are documented here.
 
+## v0.3.11 — 2026-12-15
+
+### Scenario chart hover magnification
+
+- Clicking a stacked bar or single bee on the scenario bar chart now keeps the Dock magnification lens active while the pointer stays over the chart, instead of dropping the zoom on click.
+
 ## v0.3.10 — 2026-12-15
 
 ### Scenario and bee logs

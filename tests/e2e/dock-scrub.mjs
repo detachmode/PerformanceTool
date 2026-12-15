@@ -21,6 +21,7 @@ try {
   await page.addStyleTag({ content: await readFile(new URL('app.css', assets), 'utf8') });
   const module = await readFile(new URL('dock-magnify.js', assets), 'utf8');
   await page.evaluate(async (source) => {
+    document.documentElement.classList.add('phone');
     const { attach, update } = await import(URL.createObjectURL(new Blob([source], { type: 'text/javascript' })));
     const panel = document.querySelector('.dock-panel');
     window.calls = [];
@@ -158,6 +159,53 @@ try {
   );
   await page.locator('.dock-back').click();
   assert.deepEqual(await view(), [0, 120]);
+
+  // Desktop mouse hover + click on stacked (grouped) bar and single bee keeps the magnification lens active.
+  await page.evaluate(() => document.documentElement.classList.remove('phone'));
+  await frame();
+  const lens = () => plot.evaluate((e) => Number(e.dataset.lens));
+  const plotBox = await plot.boundingBox();
+  const centerX = plotBox.x + plotBox.width / 2;
+  const centerY = plotBox.y + plotBox.height / 2;
+  // 1) Stacked (grouped) bar in the middle of [0, 120]
+  await page.evaluate(() => {
+    window.calls.length = 0;
+  });
+  await page.mouse.move(centerX, centerY);
+  await page.waitForFunction(() => Number(document.querySelector('.dock-plot').dataset.lens) > 0.95);
+  await page.mouse.down();
+  await frame();
+  assert.ok((await lens()) > 0.95, 'lens should stay active on mousedown over stacked bar');
+  await page.mouse.up();
+  await frame();
+  assert.ok((await lens()) > 0.95, 'lens should stay active right after clicking stacked bar');
+  await page.waitForTimeout(220);
+  assert.ok((await lens()) > 0.95, 'lens should remain active while mouse still hovers stacked bar');
+  assert.equal(await page.evaluate(() => window.calls.some(([m]) => m === 'Group')), true);
+
+  // 2) Single bee bar (zoomed in so each bar is a single bee)
+  await page.evaluate(() => {
+    window.calls.length = 0;
+    const steady = Array.from({ length: 180 }, (_, i) => [i, ((i + 0.5) * 2) / 3, 500, i % 3]).flat();
+    window.feed(steady, 55, 65);
+  });
+  await frame();
+  await page.mouse.move(centerX + 1, centerY);
+  await page.waitForFunction(() => Number(document.querySelector('.dock-plot').dataset.lens) > 0.95);
+  await page.mouse.down();
+  await frame();
+  assert.ok((await lens()) > 0.95, 'lens should stay active on mousedown over single bee');
+  await page.mouse.up();
+  await frame();
+  assert.ok((await lens()) > 0.95, 'lens should stay active right after clicking single bee');
+  await page.waitForTimeout(220);
+  assert.ok((await lens()) > 0.95, 'lens should remain active while mouse still hovers single bee');
+  assert.equal(await page.evaluate(() => window.calls.some(([m]) => m === 'Pick')), true);
+
+  // 3) Moving the mouse away from the plot turns the lens off
+  await page.mouse.move(0, 0);
+  await page.waitForFunction(() => Number(document.querySelector('.dock-plot').dataset.lens) < 0.05);
+
   assert.deepEqual(errors, []);
 } finally {
   await browser.close();

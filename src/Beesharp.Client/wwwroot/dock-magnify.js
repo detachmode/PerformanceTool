@@ -708,6 +708,7 @@ export function attach(root, ref) {
     overview.setAttribute('aria-valuetext', $('window').textContent);
     plot.dataset.start = start;
     plot.dataset.span = span;
+    plot.dataset.lens = lens.toFixed(3);
   }
   // Only a captured Dock scrub can pan. Keep the last pointer coordinate
   // fixed and advance by elapsed time, even without another pointermove.
@@ -779,16 +780,17 @@ export function attach(root, ref) {
       options,
     );
   const coord = (e, el) => e.clientX - el.getBoundingClientRect().left;
+  const isInside = (e, el) => {
+    const r = el.getBoundingClientRect();
+    return e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
+  };
   const points = new Map();
   let gesture = null;
 
   function cancelScrub() {
     gesture = null;
     dragging = false;
-    if (g.el === overview) {
-      if (e.type === 'pointerup' && e.pointerType === 'mouse') updateOverviewCursor(coord(e, overview));
-      else overview.style.cursor = '';
-    }
+    overview.style.cursor = '';
     points.clear();
     resetPreview();
     resume();
@@ -827,12 +829,17 @@ export function attach(root, ref) {
     if (gesture && (gesture.el !== el || el !== plot || points.size > 1)) return;
 
     freeze();
-    resetPreview();
-    lens = 0;
+    const keepHover = (el === plot || el === strip) && e.pointerType === 'mouse' && !e.shiftKey && preview !== null;
+    if (!keepHover) {
+      resetPreview();
+      lens = 0;
+    }
     if (e.pointerType === 'mouse' && e.currentTarget !== overview) e.currentTarget.focus({ preventScroll: true });
     el.setPointerCapture(e.pointerId);
     points.set(e.pointerId, x);
     if (points.size === 2) {
+      resetPreview();
+      lens = 0;
       const [a, b] = points.values();
       gesture = { el, type: 'pinch', distance: Math.max(1, Math.abs(a - b)), time: at((a + b) / 2), s: span };
       return;
@@ -875,7 +882,13 @@ export function attach(root, ref) {
       return;
     }
     const dx = x - g.x;
-    if (Math.abs(dx) > 3) g.moved = true;
+    if (Math.abs(dx) > 3) {
+      if (!g.moved && g.type !== 'dock') {
+        resetPreview();
+        lens = 0;
+      }
+      g.moved = true;
+    }
     if (!g.moved && g.type !== 'dock') return;
     const delta = dx / width();
     switch (g.type) {
@@ -936,6 +949,8 @@ export function attach(root, ref) {
     resume();
     commit();
     if (clickedBar && e.pointerType !== 'touch' && !document.documentElement.classList.contains('phone')) inspect();
+    if (e.type === 'pointerup' && e.pointerType === 'mouse' && (g.el === plot || g.el === strip) && isInside(e, g.el))
+      previewAt(coord(e, g.el));
     request();
   }
   function navigate(d) {
@@ -1006,8 +1021,10 @@ export function attach(root, ref) {
     else move(e);
   };
   plot.ondblclick = (e) => {
+    const keepHover = preview !== null && isInside(e, plot);
     choose(coord(e, plot));
     inspect();
+    if (keepHover) previewAt(coord(e, plot));
   };
   plot.onwheel = (e) => {
     resetPreview();
