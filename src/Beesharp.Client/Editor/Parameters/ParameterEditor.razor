@@ -47,6 +47,10 @@
                 }
             </label>
         }
+        @if (!string.IsNullOrWhiteSpace(field.Description) && field.Kind != FieldKind.Group)
+        {
+            <small class="help">@field.Description</small>
+        }
         @switch (field.Kind)
         {
             case FieldKind.Text:
@@ -139,6 +143,10 @@
                 <details class="group" open>
                     <summary>@field.Label</summary>
                     <div class="group-body">
+                        @if (!string.IsNullOrWhiteSpace(field.Description))
+                        {
+                            <small class="help">@field.Description</small>
+                        }
                         <ParameterEditor Spec="field.Children!" Values="@Object(field)" Disabled="Disabled" IdPrefix="@id" Errors="Errors" ErrorPrefix="@($"{ErrorPrefix}{field.JsonName}-")" Edited="Edited" Committed="Committed" />
                     </div>
                 </details>
@@ -147,10 +155,6 @@
         @if (fieldErrors is not null && field.Kind != FieldKind.Group)
         {
             <small class="field-error" id="@($"{id}-err")" role="alert">@string.Join(" ", fieldErrors)</small>
-        }
-        @if (field.Description is not null && field.Kind != FieldKind.Group)
-        {
-            <small class="help">@field.Description</small>
         }
     </div>
     </text>;

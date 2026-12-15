@@ -1,5 +1,4 @@
 @using System.Globalization
-@using Beesharp.Services.Scenarios.Spec
 
 <button type="button" class="duration-trigger" aria-label="Pick @Label duration" title="Pick duration"
         disabled="@Disabled" popovertarget="@popupId" aria-haspopup="dialog" @onclick="Open">
@@ -11,7 +10,7 @@
          @onclick:stopPropagation @onkeydown:stopPropagation>
     <header>
         <strong>@Label</strong>
-        <output aria-live="polite">@DurationFormat.Format(draft)</output>
+        <output aria-live="polite">@DurationUnit.Display(draft)</output>
     </header>
     <div class="duration-digits">
         @foreach (var part in Parts)
@@ -36,13 +35,22 @@
     </div>
     @if (presets.Length > 0)
     {
+        <div class="duration-caption">Set duration</div>
         <div class="duration-presets" role="group" aria-label="Quick durations">
             @foreach (var preset in presets)
             {
-                <button type="button" aria-pressed="@Aria.Bool(draft == preset)" @onclick="() => draft = preset">@DurationFormat.Format(preset)</button>
+                <button type="button" aria-pressed="@Aria.Bool(draft == preset)" @onclick="() => draft = preset">@DurationUnit.Display(preset)</button>
             }
         </div>
     }
+    <div class="duration-caption">Add time</div>
+    <div class="duration-presets" role="group" aria-label="Add time">
+        @foreach (var unit in DurationUnit.All)
+        {
+            <button type="button" disabled="@((decimal)draft.Ticks + unit.Ticks > Max.Ticks)"
+                    @onclick="() => Adjust(unit, 1)">+@DurationUnit.Display(TimeSpan.FromTicks(unit.Ticks))</button>
+        }
+    </div>
     <footer>
         @if (AllowEmpty)
         {
@@ -73,7 +81,7 @@
         ("Hours", DurationUnit.Hours, int.MaxValue), ("Minutes", DurationUnit.Minutes, 60),
         ("Seconds", DurationUnit.Seconds, 60), ("Millis", DurationUnit.Milliseconds, 1000)
     ];
-    private static readonly int[] CommonMs = [100, 250, 500, 1000, 5000, 10000, 30000, 60000];
+    private static readonly int[] CommonMs = [10, 100, 250, 500, 1000, 5000, 10000, 30000, 60000, 300000, 600000, 3600000];
 
     private void Open()
     {

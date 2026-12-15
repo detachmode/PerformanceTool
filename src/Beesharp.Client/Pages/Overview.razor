@@ -397,7 +397,7 @@
                                     <ScenarioDescription Text="@scenario.Description" />
                                 }
                                 <div class="pe-sec-head">
-                                    <span class="pe-sec-title"><AppIcon Name="gauge" Size="17" />Identity &amp; Spawning</span>
+                                    <span class="pe-sec-title"><AppIcon Name="gauge" Size="21" />Identity &amp; Spawning</span>
                                     <span class="mono pe-sec-rate">@Format.Rate(c.EffectiveRatePerMinute()) @Terms.PerMinuteShort</span>
                                 </div>
                                 <div class="pe-param-list">
@@ -407,82 +407,88 @@
                                             <input id="entry-label" class="entry-label" value="@c.Label" @oninput="e => { c.Label = e.Value?.ToString() ?? string.Empty; Edited(); }" disabled="@locked" />
                                         </div>
                                     </div>
-                                    <div class="pe-row">
-                                        <label class="pe-lbl" id="pattern-label">Pattern <InfoTip Text="@PlanSettingHelp.SpawningPattern" AriaLabel="About spawning pattern" /></label>
-                                        <div class="pe-ctl">
-                                            <div class="seg" role="group" aria-labelledby="pattern-label" title="Linear: bees start evenly. Bursts: several bees start at once, now and then.">
-                                                <button type="button" class="@(c.Pattern == SpawningPattern.Linear ? "on" : "")" aria-pressed="@Aria.Bool(c.Pattern == SpawningPattern.Linear)" disabled="@locked" @onclick="() => SetPattern(SpawningPattern.Linear)">Linear</button>
-                                                <button type="button" class="@(c.Pattern == SpawningPattern.Bursts ? "on" : "")" aria-pressed="@Aria.Bool(c.Pattern == SpawningPattern.Bursts)" disabled="@locked" @onclick="() => SetPattern(SpawningPattern.Bursts)">Bursts</button>
-                                            </div>
-                                        </div>
-                                    </div>
-                                    @if (c.Pattern == SpawningPattern.Bursts)
-                                    {
-                                        <div class="pe-row @(cfgErr!.Burst is null ? "" : "is-invalid")">
-                                            <label class="pe-lbl" for="entry-burst-size">Bees / burst</label>
+                                    <div class="pe-spawning" role="group" aria-label="Spawning">
+                                        <div class="pe-row">
+                                            <label class="pe-lbl" id="pattern-label">Pattern <InfoTip Text="@PlanSettingHelp.SpawningPattern" AriaLabel="About spawning pattern" /></label>
                                             <div class="pe-ctl">
-                                                <div class="slider with-input pe-slider">
-                                                    <input id="entry-burst-size-range" type="range" min="1" max="100" step="1" value="@Math.Clamp(c.BeesPerBurst, 1, 100)"
-                                                           aria-label="Bees per burst slider" disabled="@locked"
-                                                           @oninput="e => { SetBurstSize(e); Committed(); }" />
-                                                    <input id="entry-burst-size" class="slider-num" type="number" inputmode="numeric" min="1" step="1" value="@c.BeesPerBurst"
-                                                           aria-label="Bees per burst" @oninput="SetBurstSize" @onchange="Committed" disabled="@locked" aria-invalid="@Aria.Bool(cfgErr.Burst is not null)" />
+                                                <div class="seg" role="group" aria-labelledby="pattern-label" title="Linear: bees start evenly. Bursts: several bees start at once, now and then.">
+                                                    <button type="button" class="@(c.Pattern == SpawningPattern.Linear ? "on" : "")" aria-pressed="@Aria.Bool(c.Pattern == SpawningPattern.Linear)" disabled="@locked" @onclick="() => SetPattern(SpawningPattern.Linear)">
+                                                        <svg width="22" height="18" viewBox="0 0 24 20" aria-hidden="true"><path d="M3 5v10M9 5v10M15 5v10M21 5v10" stroke="currentColor" stroke-width="2" stroke-linecap="round" /></svg>
+                                                        Linear
+                                                    </button>
+                                                    <button type="button" class="@(c.Pattern == SpawningPattern.Bursts ? "on" : "")" aria-pressed="@Aria.Bool(c.Pattern == SpawningPattern.Bursts)" disabled="@locked" @onclick="() => SetPattern(SpawningPattern.Bursts)">
+                                                        <svg width="22" height="18" viewBox="0 0 24 20" aria-hidden="true"><path d="M2 5v10M5 5v10M8 5v10M16 5v10M19 5v10M22 5v10" stroke="currentColor" stroke-width="2" stroke-linecap="round" /></svg>
+                                                        Bursts
+                                                    </button>
                                                 </div>
                                             </div>
                                         </div>
-                                        <div class="pe-row @(cfgErr.BurstRate is null ? "" : "is-invalid")">
-                                            <label class="pe-lbl" for="entry-burst-rate">Bursts / min</label>
-                                            <div class="pe-ctl">
-                                                <div class="slider with-input pe-slider">
-                                                    <input id="entry-burst-rate-range" type="range" min="1" max="60" step="1" value="@Math.Clamp(c.BurstsPerMinute, 1, 60).ToString(System.Globalization.CultureInfo.InvariantCulture)"
-                                                           aria-label="Bursts per minute slider" disabled="@locked"
-                                                           @oninput="e => { SetBurstRate(e); Committed(); }" />
-                                                    <input id="entry-burst-rate" class="slider-num" type="number" inputmode="decimal" min="0.1" step="any" value="@c.BurstsPerMinute"
-                                                           aria-label="Bursts per minute" @oninput="SetBurstRate" @onchange="Committed" disabled="@locked" aria-invalid="@Aria.Bool(cfgErr.BurstRate is not null)" />
+                                        @if (c.Pattern == SpawningPattern.Bursts)
+                                        {
+                                            <div class="pe-row @(cfgErr!.Burst is null ? "" : "is-invalid")">
+                                                <label class="pe-lbl" for="entry-burst-size">Bees / burst</label>
+                                                <div class="pe-ctl">
+                                                    <div class="slider with-input pe-slider">
+                                                        <input id="entry-burst-size-range" type="range" style="@RateFill(c.BeesPerBurst, 100)" min="1" max="100" step="1" value="@Math.Clamp(c.BeesPerBurst, 1, 100)"
+                                                               aria-label="Bees per burst slider" disabled="@locked"
+                                                               @oninput="e => { SetBurstSize(e); Committed(); }" />
+                                                        <input id="entry-burst-size" class="slider-num" type="number" inputmode="numeric" min="1" step="1" value="@c.BeesPerBurst"
+                                                               aria-label="Bees per burst" @oninput="SetBurstSize" @onchange="Committed" disabled="@locked" aria-invalid="@Aria.Bool(cfgErr.Burst is not null)" />
+                                                    </div>
                                                 </div>
                                             </div>
-                                        </div>
-                                    }
-                                    else
-                                    {
-                                        <div class="pe-row @(cfgErr!.Rate is null ? "" : "is-invalid")">
-                                            <label class="pe-lbl" for="entry-rate">Bees / min</label>
-                                            <div class="pe-ctl">
-                                                <div class="slider with-input pe-slider">
-                                                    <input id="entry-rate-range" type="range" min="1" max="300" step="1" value="@Math.Clamp(c.RatePerMinute, 1, 300).ToString(System.Globalization.CultureInfo.InvariantCulture)"
-                                                           aria-label="Bees per minute slider" disabled="@locked"
-                                                           @oninput="e => { SetRate(e); Committed(); }" />
-                                                    <input id="entry-rate" class="slider-num" type="number" inputmode="decimal" min="0.1" step="any" value="@c.RatePerMinute"
-                                                           aria-label="Bees per minute" @oninput="SetRate" @onchange="Committed" disabled="@locked" aria-invalid="@Aria.Bool(cfgErr.Rate is not null)" />
+                                            <div class="pe-row @(cfgErr.BurstRate is null ? "" : "is-invalid")">
+                                                <label class="pe-lbl" for="entry-burst-rate">Bursts / min</label>
+                                                <div class="pe-ctl">
+                                                    <div class="slider with-input pe-slider">
+                                                        <input id="entry-burst-rate-range" type="range" style="@RateFill(c.BurstsPerMinute, 60)" min="1" max="60" step="1" value="@Math.Clamp(c.BurstsPerMinute, 1, 60).ToString(System.Globalization.CultureInfo.InvariantCulture)"
+                                                               aria-label="Bursts per minute slider" disabled="@locked"
+                                                               @oninput="e => { SetBurstRate(e); Committed(); }" />
+                                                        <input id="entry-burst-rate" class="slider-num" type="number" inputmode="decimal" min="0.1" step="any" value="@c.BurstsPerMinute"
+                                                               aria-label="Bursts per minute" @oninput="SetBurstRate" @onchange="Committed" disabled="@locked" aria-invalid="@Aria.Bool(cfgErr.BurstRate is not null)" />
+                                                    </div>
                                                 </div>
                                             </div>
-                                        </div>
-                                    }
-                                    <div class="pe-row">
-                                        <label class="pe-lbl" for="entry-cap-toggle">Max in-flight <InfoTip Text="@PlanSettingHelp.MaxInFlightScenario" AriaLabel="About scenario max in-flight" /></label>
-                                        <div class="pe-ctl">
-                                            <button id="entry-cap-toggle" type="button" role="switch" aria-checked="@Aria.Bool(c.MaxInFlight is > 0)"
-                                                    class="toggle @(c.MaxInFlight is > 0 ? "on" : "")" disabled="@locked" @onclick="ToggleEntryMaxInFlight">
-                                                <span class="knob"></span>
-                                            </button>
-                                            <span class="muted mono pe-toggle-lbl">@(c.MaxInFlight is > 0 ? $"Limit: {c.MaxInFlight}" : (plan.MaxConcurrency > 0 ? $"Plan cap ({plan.MaxConcurrency})" : "No restriction"))</span>
-                                        </div>
-                                    </div>
-                                    @if (c.MaxInFlight is > 0)
-                                    {
+                                        }
+                                        else
+                                        {
+                                            <div class="pe-row @(cfgErr!.Rate is null ? "" : "is-invalid")">
+                                                <label class="pe-lbl" for="entry-rate">Bees / min</label>
+                                                <div class="pe-ctl">
+                                                    <div class="slider with-input pe-slider">
+                                                        <input id="entry-rate-range" type="range" style="@RateFill(c.RatePerMinute, 300)" min="1" max="300" step="1" value="@Math.Clamp(c.RatePerMinute, 1, 300).ToString(System.Globalization.CultureInfo.InvariantCulture)"
+                                                               aria-label="Bees per minute slider" disabled="@locked"
+                                                               @oninput="e => { SetRate(e); Committed(); }" />
+                                                        <input id="entry-rate" class="slider-num" type="number" inputmode="decimal" min="0.1" step="any" value="@c.RatePerMinute"
+                                                               aria-label="Bees per minute" @oninput="SetRate" @onchange="Committed" disabled="@locked" aria-invalid="@Aria.Bool(cfgErr.Rate is not null)" />
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        }
                                         <div class="pe-row @(cfgErr!.MaxInFlight is null ? "" : "is-invalid")">
-                                            <label class="pe-lbl" for="entry-max-inflight">Max bees</label>
+                                            <label class="pe-lbl" for="entry-cap-toggle">Max in-flight <InfoTip Text="@PlanSettingHelp.MaxInFlightScenario" AriaLabel="About scenario max in-flight" /></label>
                                             <div class="pe-ctl">
-                                                <div class="slider with-input pe-slider">
-                                                    <input id="entry-max-inflight-range" type="range" min="1" max="500" step="1" value="@Math.Clamp(c.MaxInFlight.Value, 1, 500)"
-                                                           aria-label="Max in-flight slider" disabled="@locked"
-                                                           @oninput="e => { SetMaxInFlight(e); Committed(); }" />
-                                                    <input id="entry-max-inflight" class="slider-num" type="number" inputmode="numeric" min="1" max="1000" step="1" value="@c.MaxInFlight.Value"
-                                                           aria-label="Max in-flight" @oninput="SetMaxInFlight" @onchange="Committed" disabled="@locked" aria-invalid="@Aria.Bool(cfgErr.MaxInFlight is not null)" />
-                                                </div>
+                                                <button id="entry-cap-toggle" type="button" role="switch" aria-checked="@Aria.Bool(c.MaxInFlight is > 0)"
+                                                        class="toggle @(c.MaxInFlight is > 0 ? "on" : "")" disabled="@locked" @onclick="ToggleEntryMaxInFlight">
+                                                    <span class="knob"></span>
+                                                </button>
+                                                @if (c.MaxInFlight is > 0)
+                                                {
+                                                    <div class="slider with-input pe-slider">
+                                                        <input id="entry-max-inflight-range" type="range" style="@RateFill(c.MaxInFlight.Value, 500)" min="1" max="500" step="1" value="@Math.Clamp(c.MaxInFlight.Value, 1, 500)"
+                                                               aria-label="Max in-flight slider" disabled="@locked"
+                                                               @oninput="e => { SetMaxInFlight(e); Committed(); }" />
+                                                        <input id="entry-max-inflight" class="slider-num" type="number" inputmode="numeric" min="1" max="1000" step="1" value="@c.MaxInFlight.Value"
+                                                               aria-label="Max in-flight" @oninput="SetMaxInFlight" @onchange="Committed" disabled="@locked" aria-invalid="@Aria.Bool(cfgErr.MaxInFlight is not null)" />
+                                                    </div>
+                                                }
+                                                else
+                                                {
+                                                    <span class="muted mono pe-toggle-lbl">@(plan.MaxConcurrency > 0 ? $"Plan cap ({plan.MaxConcurrency})" : "No restriction")</span>
+                                                }
                                             </div>
                                         </div>
-                                    }
+                                    </div>
                                     @{
                                         var inheritedSlowLabel = scenario.SlowThresholds.Default is { } codeDef
                                             ? $"Code ({Format.Ms(codeDef.TotalMilliseconds)})"
@@ -545,7 +551,7 @@
                                 @if (scenario.Spec.Fields.Any(f => !f.Advanced))
                                 {
                                     <div class="pe-sec-head" @key="@((c, "params"))">
-                                        <span class="pe-sec-title"><AppIcon Name="parameters" Size="17" />Scenario Parameters</span>
+                                        <span class="pe-sec-title"><AppIcon Name="parameters" Size="21" />Scenario Parameters</span>
                                         <span class="mono">@scenario.Name</span>
                                     </div>
                                     <div class="form param-grid pe-flat-params">
@@ -1135,6 +1141,9 @@
             Sim.Plan.Scenarios[selected].RatePerMinute = d;
         Edited();
     }
+
+    private static string RateFill(double value, int maximum) =>
+        FormattableString.Invariant($"--fill:{100 * (Math.Clamp(value, 1, maximum) - 1) / (maximum - 1):0.##}%");
 
     private void SetPattern(SpawningPattern pattern)
     {

@@ -14,16 +14,17 @@
     }
     else
     {
-        <details class="scenario-description" open="@Expanded">
-            <summary>Description</summary>
-            <MarkdownBlock Text="@Text" />
-        </details>
+        <scenario-description @key="Text" class="scenario-description" aria-label="Scenario description">
+            <div class="description-copy" id="@id">
+                <MarkdownBlock Text="@Text" />
+            </div>
+            <button type="button" aria-controls="@id" aria-expanded="false">Show more</button>
+        </scenario-description>
     }
 }
 
 @code {
     [Parameter] public string? Text { get; set; }
-    [Parameter] public bool Expanded { get; set; }
     [Parameter] public bool Popup { get; set; }
     private readonly string id = $"about-{Guid.NewGuid():N}";
 }

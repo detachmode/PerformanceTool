@@ -45,3 +45,7 @@ public sealed class HttpUrlAttribute : ValidationAttribute
 /// </summary>
 [AttributeUsage(AttributeTargets.Property)]
 public sealed class AdvancedAttribute : Attribute;
+
+/// <summary>Count this parameter or nested group's values in the plan card footer. Editing is unaffected.</summary>
+[AttributeUsage(AttributeTargets.Property)]
+public sealed class HideOnCardAttribute : Attribute;

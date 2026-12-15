@@ -14,11 +14,24 @@ public sealed record DurationUnit(string Symbol, long Ticks, int DefaultMax)
 
     public static DurationUnit For(TimeSpan? value) => value?.TotalSeconds switch
     {
-        >= 3600 => Hours,
-        >= 60 => Minutes,
+        >= 3600 when value.Value.Ticks % Hours.Ticks == 0 => Hours,
+        >= 60 when value.Value.Ticks % Minutes.Ticks == 0 => Minutes,
         > 0 and < 1 => Milliseconds,
         _ => Seconds
     };
+
+    public static string Display(TimeSpan value)
+    {
+        if (value == TimeSpan.Zero) return "0 sec";
+        var parts = new List<string>(3);
+        var hours = value.Ticks / TimeSpan.TicksPerHour;
+        if (hours != 0) parts.Add($"{hours} {(hours == 1 ? "hour" : "hours")}");
+        if (value.Minutes != 0) parts.Add($"{value.Minutes} min");
+        var rest = TimeSpan.FromTicks(value.Ticks % TimeSpan.TicksPerMinute);
+        if (rest != TimeSpan.Zero)
+            parts.Add(rest.TotalSeconds < 1 ? $"{Milliseconds.Format(rest)} ms" : $"{Seconds.Format(rest)} sec");
+        return string.Join(" ", parts);
+    }
 
     private decimal Amount(TimeSpan value) => (decimal)value.Ticks / Ticks;
 

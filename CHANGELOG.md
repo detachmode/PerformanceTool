@@ -2,6 +2,16 @@
 
 All notable changes to Beesharp are documented here.
 
+## v0.3.8 — 2026-12-15
+
+### Scenario settings and plan cards
+
+- Plan cards now show individual values under named and nested groups. Use `[HideOnCard]` on a property or nested group to include its fields in the “more values” count. All settings remain editable.
+- The editor stacks grouped controls, places help above each input and previews five lines of Markdown with **Show more** for longer descriptions.
+- The duration picker offers more presets and buttons to add a millisecond, second, minute or hour. Cards show mixed durations such as `1 min 1 sec`.
+- The spawning panel groups the pattern, rate and in-flight limit. The limit switch, slider and number field share one row.
+- Try the [Catalog browse example](examples/catalog-browse.cs) to explore the new settings without calling an external service.
+
 ## v0.3.7 — 2026-12-14
 
 ### Live Run Bar & Workspace UI Polish

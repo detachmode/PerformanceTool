@@ -140,6 +140,10 @@ See [docs/cli.md](docs/cli.md) for all subcommands, options, exit codes, and loc
 
 ## Examples
 
+Upload [Catalog browse](examples/catalog-browse.cs) in **Scripts** and select **Try** to simulate a shopping session without an external API.
+Add it to a plan to explore grouped settings, duration presets and the in-flight limit.
+The [scripting guide](docs/api-guide.md) explains how to customize the parameter editor and plan cards.
+
 `examples/` holds standalone .NET 11 file-based scenario scripts (`#:package Beesharp.Core@0.1.0`) and a full Aspire-style host project:
 
 - `http-health-check.cs`: fetches one URL per run and fails on an error status or a slow answer. A plain scenario without steps.

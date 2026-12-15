@@ -113,6 +113,9 @@ public sealed class FieldSpec
     /// <summary>Shown only under "More options" in the editor.</summary>
     public bool Advanced { get; init; }
 
+    /// <summary>Omit the value or group from the compact plan card.</summary>
+    public bool HideOnCard { get; init; }
+
     /// <summary>Default JSON value when constructed from a JSON Schema (no CLR <see cref="Property"/>).</summary>
     public JsonNode? SchemaDefault { get; init; }
 
@@ -235,6 +238,7 @@ public sealed partial class ParameterSpec
             Description = ps["description"]?.GetValue<string>(),
             Kind = kind,
             GroupName = ps["x-group"]?.GetValue<string>(),
+            HideOnCard = ps["x-hide-on-card"]?.GetValue<bool>() ?? false,
             Advanced = ps["x-advanced"]?.GetValue<bool>() ?? false,
             Required = isRequired,
             Nullable = nullable,
@@ -364,6 +368,7 @@ public sealed partial class ParameterSpec
             MinDuration = minDuration,
             MaxDuration = maxDuration,
             ItemsAreUrls = kind == FieldKind.List && isUrl,
+            HideOnCard = p.IsDefined(typeof(HideOnCardAttribute)),
             Advanced = p.IsDefined(typeof(AdvancedAttribute)),
         };
     }
@@ -720,6 +725,7 @@ public sealed partial class ParameterSpec
             schema["title"] = f.Label;
             if (f.Description is not null) schema["description"] = f.Description;
             if (!string.IsNullOrWhiteSpace(f.GroupName)) schema["x-group"] = f.GroupName;
+            if (f.HideOnCard) schema["x-hide-on-card"] = true;
             if (f.Advanced) schema["x-advanced"] = true;
             schema["x-editor"] = f.Kind.ToString().ToLowerInvariant();
             if (f.Kind != FieldKind.Group && f.Kind != FieldKind.Secret && defaults[f.JsonName] is { } d) schema["default"] = d.DeepClone();

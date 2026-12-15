@@ -8,6 +8,7 @@ Until the user is happy with the UI/UX, we build **UI drafts only, with fake dat
 work). The drafts are now the main pages of the Blazor WebAssembly client (`/`, `/editor`), driven by `FakeRunSource`; they are published to GitHub Pages. Iterate draft → screenshot → user feedback.
 
 ## Agent queue
+- **Done (2026-12-15)** Stacked parameter groups, description previews and grouped plan card values with optional hiding ([0094](brain/0094-parameter-cards.md)).
 - **Done (2026-12-14)** TimeSpan sliders with unit selection, declared bounds and custom picker in generated parameter editors ([0093](brain/0093-duration-parameters.md)).
 - **Done (2026-12-14)** Named parameter groups, optional durations and shared input and dropdown styles ([0092](brain/0092-parameter-sections-and-controls.md)).
 - **Done (2026-12-14)** Grouped parameters and quieter help in the code editor, with Markdown descriptions in the editor and run views ([0091](brain/0091-scenario-descriptions.md)).

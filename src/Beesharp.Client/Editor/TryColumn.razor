@@ -17,7 +17,7 @@
         }
     </div>
 
-    <ScenarioDescription @key="Spec" Text="@Description" Expanded="@(Live is null)" />
+    <ScenarioDescription @key="Spec" Text="@Description" />
 
     @if (Spec is { Fields.Count: > 0 } spec && Params is not null)
     {

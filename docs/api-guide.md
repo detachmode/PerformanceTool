@@ -55,15 +55,17 @@ Scenario.Define<SearchParams>("Catalog Search", async (p, ctx) =>
 
 Use `.WithDescription(...)` on `Scenario.Define` or `Scenario.DefineSteps`, or override `Description` on a compiled scenario.
 The first line previews the scenario in the picker. The full text supports headings, emphasis, lists, code and HTTP(S) links.
-Save the script to see the formatted description above **Parameters** in **Try**. During a run, select the info button
+Save the script to see the formatted description above **Parameters** in **Try**. Try and plan settings preview five lines.
+Select **Show more** to expand a longer description. During a run, select the info button
 on the scenario page or inspect its parameters from the overview. Past runs show the current definition's description.
 
 Use `[property: Advanced]` from `Beesharp.Services.Scenarios.Spec` on record parameters to group them under **Advanced**.
-Parameter help from `[Description]` stays plain text.
+Use `[Description("...")]` or `[Display(Description = "...")]` for plain-text help above a control.
+A description on a nested object appears inside the expanded group.
 
 Use `Display.GroupName` to put related fields in a collapsible section in both Try and plan settings.
 Fields stay at their original JSON paths. A section appears at the first matching field, separately
-within the main and advanced areas.
+within the main and advanced areas. Positional records use `[property: Display(GroupName = "Timing")]`.
 
 ```csharp
 using System.ComponentModel.DataAnnotations;
@@ -79,14 +81,33 @@ public class TimingParameters
 }
 ```
 
-For positional records, write `[property: Display(GroupName = "Timing")]` on each parameter.
+**Plan card visibility**
+
+A nested class creates a collapsible group with its own JSON object. Plan cards show the group's individual
+values under its heading. Use `[HideOnCard]` from `Beesharp.Services.Scenarios.Spec` on a property or
+nested object to keep it editable while hiding its values on the compact card. For a flat section,
+apply the attribute to each property you want to hide. Positional records use `[property: HideOnCard]`.
+
+In [Catalog browse](../examples/catalog-browse.cs), the hidden `Logging` group contains two settings.
+Hiding `LogCompletion` as well produces **3 more values**. Advanced fields also contribute to this count.
+Full inspection still shows these fields. Use `[Secret]` for credentials.
+
+**Duration controls**
+
 The duration slider uses the minimum and maximum from `[Range]`. The example above allows 100 ms through
 1 second, inclusive. Use standard TimeSpan strings in the attribute. Without a range, the slider offers
 a convenient span for the selected unit and you can type larger values.
 
 Choose `ms`, `s`, `min` or `h` to change the display while preserving the duration. In the editor a bare
-number uses the selected unit. You can also type `250ms`, `1.5s`, `1m 30s` or `00:01:30` in any unit,
-or open the stopwatch button for a popover picker with hours/minutes/seconds/milliseconds steppers and range-filtered quick presets.
+number uses the selected unit. You can also type `250ms`, `1.5s`, `1m 30s` or `00:01:30` in any unit.
+
+Open the stopwatch to set hours, minutes, seconds and milliseconds. **Set duration** replaces the
+current draft with a preset such as **10 ms**, **1 sec**, **1 min** or **10 min**. **Add time**
+increments the draft. For example, choose **1 min**, then **+1 sec** and **Apply**. The card shows
+`1 min 1 sec`. Only presets within the declared range appear, and increments that exceed the maximum
+are disabled. **Cancel** discards your changes.
+
+
 Clearing an optional `TimeSpan?` stores null. Enter `0s` for an explicit zero.
 
 ### 1.2 Multi-step scenarios (`Scenario.DefineSteps` with C# 15 `union`)

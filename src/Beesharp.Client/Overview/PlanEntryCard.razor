@@ -1,10 +1,7 @@
 @* Share the overview's card layout, with planned rates and declared steps available before a run. *@
 @using System.Globalization
-@using System.Text.Json
-@using System.Text.Json.Nodes
 @using Beesharp.Services
 @using Beesharp.Services.Scenarios
-@using Beesharp.Services.Scenarios.Spec
 
 @{
     var rate = Config.EffectiveRatePerMinute();
@@ -19,15 +16,7 @@
         : "no cap";
     var detail = capLabel is null ? patLabel : $"{patLabel} · {capLabel}";
     var label = string.IsNullOrWhiteSpace(Config.Label) ? Config.ScenarioId : Config.Label;
-    var allSpecFields = Scenario is null ? [] : Scenario.Spec.Fields;
-    var fields = InspectMode
-        ? allSpecFields.ToList()
-        : allSpecFields.Where(f => !f.Advanced).Take(6).ToList();
-    var extraParams = InspectMode
-        ? Config.Parameters
-            .Where(kv => !allSpecFields.Any(f => string.Equals(f.JsonName, kv.Key, StringComparison.OrdinalIgnoreCase)))
-            .ToList()
-        : [];
+    var parameters = new CardParameters(Scenario?.Spec, Config.Parameters, InspectMode);
     var steps = Scenario?.Steps;
 }
 
@@ -64,7 +53,7 @@
 
     @if (InspectMode && !string.IsNullOrWhiteSpace(Scenario?.Description))
     {
-        <ScenarioDescription Text="@Scenario.Description" Expanded="true" />
+        <ScenarioDescription Text="@Scenario.Description" />
     }
 
     <div class="sc-body">
@@ -77,25 +66,22 @@
             <i style="width:@(share.ToString("0.##", CultureInfo.InvariantCulture))%"></i>
         </div>
 
-        @if (fields.Count > 0 || extraParams.Count > 0)
+        @if (parameters.Lines.Count > 0 || parameters.Hidden > 0)
         {
             <div class="pe-spec-grid">
-                @foreach (var f in fields)
+                @foreach (var line in parameters.Lines)
                 {
-                    var val = FormatParam(f.Kind, Config.Parameters[f.JsonName]);
-                    var wide = f.Wide || f.Kind is FieldKind.Url or FieldKind.Multiline or FieldKind.List or FieldKind.KeyValue;
-                    <div class="pe-spec-item @(wide ? "wide" : "")">
-                        <span class="pe-spec-k" title="@f.JsonName">@(InspectMode ? f.JsonName : f.Label)</span>
-                        <span class="pe-spec-v" title="@f.Label: @val">@val</span>
+                    <div class="pe-spec-item @(line.Heading ? "pe-spec-heading" : "")" style="padding-left:@(line.Depth * 12)px">
+                        <span class="pe-spec-k" title="@line.Label">@line.Label</span>
+                        @if (!line.Heading)
+                        {
+                            <span class="pe-spec-v" title="@line.Value">@line.Value</span>
+                        }
                     </div>
                 }
-                @foreach (var kv in extraParams)
+                @if (parameters.Hidden > 0)
                 {
-                    var val = FormatParam(FieldKind.Text, kv.Value);
-                    <div class="pe-spec-item wide">
-                        <span class="pe-spec-k" title="@kv.Key">@kv.Key</span>
-                        <span class="pe-spec-v" title="@kv.Key: @val">@val</span>
-                    </div>
+                    <span class="pe-spec-more">@parameters.Hidden more @(parameters.Hidden == 1 ? "value" : "values")</span>
                 }
             </div>
         }
@@ -134,24 +120,4 @@
     private Task OnCardClick() => InspectMode ? Task.CompletedTask : OnSelect.InvokeAsync(Index);
 
     private Task OnKey(KeyboardEventArgs e) => !InspectMode && e.Key is "Enter" or " " ? OnSelect.InvokeAsync(Index) : Task.CompletedTask;
-
-    private static string FormatParam(FieldKind kind, JsonNode? node)
-    {
-        if (node is null) return "—";
-        if (node is JsonArray arr) return $"{arr.Count} {(arr.Count == 1 ? "item" : "items")}";
-        if (node is JsonObject obj) return $"{obj.Count} {(obj.Count == 1 ? "key" : "keys")}";
-        if (node is JsonValue v)
-        {
-            if (v.GetValueKind() == JsonValueKind.True) return "true";
-            if (v.GetValueKind() == JsonValueKind.False) return "false";
-            if (v.GetValueKind() == JsonValueKind.Number) return v.ToJsonString();
-            if (v.TryGetValue<string>(out var s))
-            {
-                if (kind == FieldKind.Duration && DurationFormat.TryParse(s, out var duration)) return DurationFormat.Format(duration);
-                if (kind == FieldKind.Secret) return s.Length > 0 ? "••••" : "—";
-                return string.IsNullOrEmpty(s) ? "—" : s;
-            }
-        }
-        return node.ToJsonString();
-    }
 }
