@@ -538,7 +538,7 @@ public sealed class ScriptScenarioStore
                 var msg = ex.InnerException?.Message ?? ex.Message;
                 var formatted = ScenarioExceptionFormatter.Format(ex, scenario.GetType().Assembly);
                 var ctxNow = run.ExecCtx;
-                run.AddLog(new RecordedLog(run.ExecSw.Elapsed.TotalSeconds, "Error", $"Unhandled exception: {msg}", formatted, Step: Math.Max(0, ctxNow?.CurrentStep ?? 0), Rep: ctxNow?.CurrentRep ?? 0));
+                run.AddLog(new RecordedLog(run.ExecSw.Elapsed.TotalSeconds, "Error", $"Unhandled exception: {msg}", formatted, Step: ctxNow?.CurrentStep ?? -1, Rep: ctxNow?.CurrentRep ?? 0));
                 outcome = ScenarioOutcome.Failed(msg);
             }
             finally
@@ -556,7 +556,7 @@ public sealed class ScriptScenarioStore
                     catch (Exception ex)
                     {
                         var formatted = ScenarioExceptionFormatter.Format(ex, scenario.GetType().Assembly);
-                        run.AddLog(new RecordedLog(run.TeardownSw.Elapsed.TotalSeconds, "Error", $"Teardown error: {ex.InnerException?.Message ?? ex.Message}", formatted));
+                        run.AddLog(new RecordedLog(run.TeardownSw.Elapsed.TotalSeconds, "Error", $"Teardown error: {ex.InnerException?.Message ?? ex.Message}", formatted, Step: -1));
                     }
                     run.TeardownSw.Stop();
                 }

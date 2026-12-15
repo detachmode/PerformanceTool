@@ -186,6 +186,10 @@ public interface IRunStorage : IAsyncDisposable
     /// <param name="exception">Optional formatted exception details.</param>
     void EnqueueHostLog(string runId, double atSeconds, string level, string message, string? exception = null);
 
+    /// <summary>Records a scenario entry hook once, independently of any bee. Older providers retain it as a host line.</summary>
+    void EnqueueEntryLog(string runId, int entry, RecordedLog log) =>
+        EnqueueHostLog(runId, log.AtSeconds, log.Level, $"Scenario #{entry + 1} {log.Message}", log.Exception);
+
     /// <summary>Enqueues a run-finished event with final status and duration.</summary>
     /// <param name="runId">Unique run identifier.</param>
     /// <param name="finishedUtc">UTC timestamp when the run finished.</param>

@@ -22,6 +22,7 @@
     var total = UseServer ? (paged?.Count ?? 0) : local.Count;
     var levelAll = facets.Levels.Values.Sum();
     var chips = Chips(s);
+    var outside = facets.Steps.FirstOrDefault(x => x.Step == -1);
     var stepsOfEntry = filter.Entry is { } fe ? s.StepsOf(fe) : ScenarioSteps.None;
 }
 
@@ -37,7 +38,6 @@
             {
                 var n = facets.Levels.GetValueOrDefault(name);
                 var on = filter.Levels.Contains(name);
-                if (n == 0 && !on && name is "Debug" or "Trace") continue;
                 <button type="button" class="lg-opt @(on ? "on" : "")" aria-pressed="@Aria.Bool(on)" @onclick="() => Apply(filter.ToggleLevel(name))" title="@(on ? "Remove" : "Show only") @label lines">
                     <span>@label</span><span class="n @(n > 0 && name == "Error" ? "bad" : n > 0 && name == "Warning" ? "warn" : "")">@Format.Num(n)</span>
                 </button>
@@ -89,6 +89,14 @@
         {
             <div class="lg-group" role="group" aria-label="Step of @s.Labels[filter.Entry!.Value]">
                 <h2>Step of @s.Labels[filter.Entry!.Value]</h2>
+                @if (outside is not null || filter.Step == -1)
+                {
+                    var selected = filter.Step == -1;
+                    <button type="button" class="lg-opt @(selected ? "on" : "")" aria-pressed="@Aria.Bool(selected)" @onclick="() => Apply(filter.ToggleStep(-1))">
+                        <span class="lg-opt-name">Outside steps</span>
+                        <span class="n">@Format.Num(outside?.Count ?? 0)</span>
+                    </button>
+                }
                 @for (var j = 0; j < stepsOfEntry.Count; j++)
                 {
                     var step = j;
@@ -370,7 +378,7 @@
                 : $"#{e + 1}";
             chips.Add(($"Scenario: {label}", f => f.WithEntry(null)));
         }
-        if (filter.Step is { } st && filter.Entry is { } se) chips.Add(($"Step: {(s.StepsOf(se).Any ? s.StepsOf(se).Name(st) : $"#{st + 1}")}", f => f.WithStep(null)));
+        if (filter.Step is { } st && filter.Entry is { } se) chips.Add((st == -1 ? "Outside steps" : $"Step: {(s.StepsOf(se).Any ? s.StepsOf(se).Name(st) : $"#{st + 1}")}", f => f.WithStep(null)));
         if (filter.Bee is { } b) chips.Add(($"Bee: B{b + 1}", f => f.WithBee(null).WithSearch(f.SearchParts.Bee == b ? "" : f.Search)));
         if (filter.Outcome != BeeShow.All) chips.Add(($"Bees: {(filter.Outcome == BeeShow.Failed ? "failed" : "slow")}", f => f.WithOutcome(BeeShow.All)));
         if (filter.SearchParts.Bee is { } sb) { if (sb != filter.Bee) chips.Add(($"Bee: B{sb + 1}", f => f.WithSearch(""))); }
@@ -428,7 +436,7 @@
             _ = InvokeAsync(async () =>
             {
                 var key = CurrentRunKey();
-                if (key != runKey) { runKey = key; await ReloadAsync(); return; }
+                if (key != runKey) { facets = NoFacets; runKey = key; await ReloadAsync(); return; }
                 if (!UseServer) ScheduleLocal();
                 StateHasChanged();
             });
@@ -452,7 +460,7 @@
         loading = true;
         paged = new PagedLogList();
         local = [];
-        facets = NoFacets;
+        // Keep the previous rows in place while the server refreshes their counts.
         await InvokeAsync(StateHasChanged);
         await LoadFacetsAsync(g);
         loading = false;

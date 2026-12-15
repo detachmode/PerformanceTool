@@ -249,6 +249,15 @@ ctx.Logger.LogWarning("Retrying payment attempt {Attempt}", attempt);
 ctx.Logger.LogError("Order rejected: {Reason}", reason);
 ```
 
+Open a bee’s **Logs** tab to see its messages alongside **Shared scenario logs**.
+The `OnStartup` and `OnTeardown` hooks run once per scenario entry. Their messages carry
+`[Startup]` or `[Teardown]` prefixes. Copying the bee’s logs includes only that bee’s messages.
+
+For a scenario with steps, select **Outside steps** in the Logs filters to see shared
+messages and any bee messages written outside a step. The UI uses `step=none` in the
+page address. The stored logs API uses `step=-1` for these lines. To retrieve just the
+shared messages for the first scenario entry, use `GET /api/runs/{id}/logs?entry=0&bee=-1`.
+
 ### 3.2 Environments & `{{Placeholders}}`
 
 Environments are JSON files in `environments/` holding key-value pairs (such as `ApiUrl`, `TenantId`, `ApiKey`).

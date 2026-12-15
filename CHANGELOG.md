@@ -2,6 +2,14 @@
 
 All notable changes to Beesharp are documented here.
 
+## v0.3.10 — 2026-12-15
+
+### Scenario and bee logs
+
+- New runs save startup and teardown messages once per scenario entry. Open a bee’s Logs tab to see them under **Shared scenario logs**. The bee’s log count and copied text include only its own messages.
+- The **Outside steps** filter shows messages emitted outside a step. The bee’s Steps tab also groups its own messages there.
+- All log levels stay visible, including those with zero messages, so the scenario buttons stay in place as you switch scenarios.
+
 ## v0.3.9 — 2026-12-15
 
 ### Plan layout and parameter scrolling

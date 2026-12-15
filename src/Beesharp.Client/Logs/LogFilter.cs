@@ -95,7 +95,7 @@ public sealed record LogFilter
         var q = new List<KeyValuePair<string, string>>();
         if (Entry is { } e)
             q.Add(new("scenario", e == ProgramLogEntry.Preflight ? "preflight" : e == ProgramLogEntry.Shutdown ? "shutdown" : e == ProgramLogEntry.Host ? "host" : (e + 1).ToString()));
-        if (Step is { } s && Entry is >= 0) q.Add(new("step", (s + 1).ToString()));
+        if (Step is { } s && Entry is >= 0) q.Add(new("step", s == -1 ? "none" : (s + 1).ToString()));
         if (Bee is { } b) q.Add(new("bee", (b + 1).ToString()));
         if (Levels.Count > 0) q.Add(new("level", string.Join(',', Levels.Select(l => l.ToLowerInvariant()))));
         if (Outcome != BeeShow.All) q.Add(new("bees", Outcome == BeeShow.Failed ? "failed" : "slow"));
@@ -124,7 +124,7 @@ public sealed record LogFilter
         return None with
         {
             Entry = entry,
-            Step = entry is >= 0 ? Number(step) : null,
+            Step = entry is >= 0 ? (step == "none" ? -1 : Number(step)) : null,
             Bee = Number(bee),
             Levels = levels.Distinct().OrderBy(FakeLogEntry.Rank).ToList(),
             Outcome = (bees ?? "").ToLowerInvariant() switch { "failed" => BeeShow.Failed, "slow" => BeeShow.Slow, _ => BeeShow.All },

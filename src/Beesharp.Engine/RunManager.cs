@@ -136,7 +136,7 @@ public sealed class RunManager(
         lock (sync)
         {
             var id = ++nextLiveLogId;
-            var name = sequence >= 0 ? $"B{sequence + 1}" : entry >= 0 ? $"Startup #{entry + 1}" : programName ?? "Preflight";
+            var name = sequence >= 0 ? $"B{sequence + 1}" : entry >= 0 ? $"Scenario #{entry + 1}" : programName ?? "Preflight";
             liveLogs.Enqueue(new LiveLogEntryDto(id, sequence, name, entry, atSeconds, DateTimeOffset.UtcNow, level, message, exception, step, rep));
             while (liveLogs.Count > MaxLiveLogs)
                 liveLogs.Dequeue();
@@ -782,7 +782,14 @@ public sealed class RunManager(
                         return ValueTask.CompletedTask;
                     },
                     environment: env,
-                    onLiveLog: ev => AppendLiveLog(ev.Sequence, ev.Entry, ev.Log.AtSeconds, ev.Log.Level, ev.Log.Message, ev.Log.Exception, step: ev.Log.Step, rep: ev.Log.Rep),
+                    onLiveLog: ev =>
+                    {
+                        var log = ev.Log;
+                        AppendLiveLog(ev.Sequence, ev.Entry, log.AtSeconds, log.Level, log.Message, log.Exception, step: log.Step, rep: log.Rep);
+                        if (ev.Sequence >= 0) return; // Bee completion persists its own logs.
+                        storage.EnqueueEntryLog(currentRunId, ev.Entry, log);
+                        lock (sync) totalLogs++;
+                    },
                     data: data,
                     onBeeContext: (seq, _, bctx) =>
                     {

@@ -32,6 +32,15 @@ public class LogFilterTests
     }
 
     [Fact]
+    public void Outside_steps_round_trips_without_selecting_the_first_step()
+    {
+        var filter = LogFilter.FromQuery("1", "none", null, null, null, null);
+        Assert.Equal(-1, filter.Step);
+        Assert.Equal("scenario=1&step=none", filter.ToQueryString());
+        Assert.Null(filter.WithEntry(1).Step);
+    }
+
+    [Fact]
     public void An_empty_filter_keeps_every_line_and_knows_it_is_empty()
     {
         var (store, lines) = Run();

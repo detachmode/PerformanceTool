@@ -1,0 +1,58 @@
+@* One copy per scenario entry in storage. The bee's own log count and clipboard stay bee-specific. *@
+@inject ApiRunSource Api
+@implements IDisposable
+
+@if (lines.Count > 0 || failed)
+{
+    <details class="entry-logs" open>
+        <summary>Shared scenario logs <span>@Format.Num(total)</span></summary>
+        @if (lines.Count > 0)
+        {
+            <div class="sl-console compact @(Wrap ? "wrap" : "nowrap")" role="log" aria-label="Shared scenario logs">
+                @foreach (var line in lines)
+                {
+                    <SerilogLine Timestamp="@(StartedUtc?.AddSeconds(line.AtSeconds))" Level="@line.Level" Message="@line.Message" Exception="@line.Exception" />
+                }
+            </div>
+        }
+        @if (failed || lines.Count < total)
+        {
+            <button type="button" class="link-btn" disabled="@loading" @onclick="LoadAsync">@(failed ? "Retry loading scenario logs" : "Show more")</button>
+        }
+    </details>
+    <div class="bee-log-heading">Bee logs</div>
+}
+
+@code {
+    [Parameter] public int Entry { get; set; }
+    [Parameter] public DateTimeOffset? StartedUtc { get; set; }
+    [Parameter] public bool Wrap { get; set; }
+    private readonly CancellationTokenSource stop = new();
+    private readonly List<StoredLogRow> lines = [];
+    private long total;
+    private bool loading, failed;
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        loading = true;
+        try
+        {
+            var page = await Api.QueryLogsAsync(LogFilter.None.WithEntry(Entry).WithBee(-1), lines.Count, 50, stop.Token);
+            if (page is null) return;
+            total = page.TotalCount;
+            lines.AddRange(page.Items);
+            failed = false;
+        }
+        catch (OperationCanceledException) when (stop.IsCancellationRequested) { }
+        catch (HttpRequestException) { failed = true; }
+        finally { loading = false; }
+    }
+
+    public void Dispose()
+    {
+        stop.Cancel();
+        stop.Dispose();
+    }
+}

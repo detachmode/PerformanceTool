@@ -1,3 +1,4 @@
+using Beesharp.Contracts;
 using System.Text.Json;
 using DuckDB.NET.Data;
 
@@ -401,7 +402,7 @@ public sealed partial class DuckDbRunStorage
             flagCmd.Parameters.Add(new DuckDBParameter(activeRunId));
             flagCmd.ExecuteNonQuery();
 
-            FlushHostLogs([new HostLogOp(activeRunId, 0, "Warning", msg, null)]);
+            FlushRunLogs([new RunLogOp(activeRunId, ProgramLogEntry.Host, 0, "Warning", msg, null)]);
         }
         catch (Exception ex)
         {
@@ -421,7 +422,7 @@ public sealed partial class DuckDbRunStorage
             flagCmd.Parameters.Add(new DuckDBParameter(activeRunId));
             flagCmd.ExecuteNonQuery();
 
-            FlushHostLogs([new HostLogOp(activeRunId, 0, "Warning", $"[Beesharp.Storage] Storage write I/O error ({ex.Message}); skipping new bee logs and calls.", null)]);
+            FlushRunLogs([new RunLogOp(activeRunId, ProgramLogEntry.Host, 0, "Warning", $"[Beesharp.Storage] Storage write I/O error ({ex.Message}); skipping new bee logs and calls.", null)]);
         }
         catch { /* disk may be completely full */ }
     }

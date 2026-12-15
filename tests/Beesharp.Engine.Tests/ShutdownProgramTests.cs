@@ -316,6 +316,27 @@ public sealed class ShutdownProgramTests : IDisposable
         Assert.Equal(3, back.Entries[0].Values.Single().AtSeconds);
     }
 
+    [Fact]
+    public async Task Entry_hooks_are_stored_once_and_not_attached_to_the_first_bee()
+    {
+        await using var storage = new InMemoryRunStorage();
+        var manager = Manager(storage);
+        var started = await manager.StartAsync(Plan(entries: 2, rate: 120), null);
+        await WaitFinishedAsync(manager);
+        foreach (var entry in new[] { 0, 1 })
+        {
+            var hooks = await storage.QueryLogsAsync(started.RunId, new LogQuery(Entry: entry, Bee: -1));
+            Assert.Equal(["[Startup] ready", "[Teardown] closed"], hooks.Items.Select(l => l.Message));
+            Assert.All(hooks.Items, l => Assert.Equal(-1, l.Step));
+            Assert.Equal(hooks.Items.Select(l => l.Message),
+                manager.GetLiveLogs(entry: entry, sequence: -1).Select(l => l.Message));
+        }
+        var bee = await storage.GetBeeDetailAsync(started.RunId, 0);
+        var line = Assert.Single(bee!.Logs);
+        Assert.Equal("working", line.Message);
+        Assert.Equal(-1, line.Step);
+    }
+
     private sealed class EmptyParams { }
 
     /// <summary>Reads and writes both bags so a test can see who wrote what.</summary>
@@ -327,6 +348,7 @@ public sealed class ShutdownProgramTests : IDisposable
 
         protected override Task StartupAsync(EmptyParams parameters, ScenarioContext context, CancellationToken ct)
         {
+            context.Log("ready");
             context.RunBag["startupKey"] = "set";
             context.State["entryStartup"] = Guid.NewGuid().ToString("N");
             return Task.CompletedTask;
@@ -334,6 +356,7 @@ public sealed class ShutdownProgramTests : IDisposable
 
         protected override Task<ScenarioOutcome> ExecuteAsync(EmptyParams parameters, ScenarioContext context, CancellationToken ct)
         {
+            context.Log("working");
             context.RunBag["beeSaw"] = context.RunBag.TryGetValue("fromPreflight", out var v) ? v : "nothing";
             var n = context.State.TryGetValue("beeCount", out var c) ? (int)c! : 0;
             context.State["beeCount"] = n + 1;
@@ -342,6 +365,7 @@ public sealed class ShutdownProgramTests : IDisposable
 
         protected override Task TeardownAsync(EmptyParams parameters, ScenarioContext context, CancellationToken ct)
         {
+            context.Log("closed");
             context.RunBag["teardownKey"] = "done";
             return Task.CompletedTask;
         }

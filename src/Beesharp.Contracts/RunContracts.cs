@@ -71,7 +71,7 @@ public sealed record LiveRunningBeeDto(int Sequence, int Entry, double StartedAt
 /// <param name="Level">Log severity level string.</param>
 /// <param name="Message">Formatted log message text.</param>
 /// <param name="Exception">Optional formatted exception details associated with the log entry.</param>
-/// <param name="Step">Zero-based step index during which the log was emitted.</param>
+/// <param name="Step">Zero-based step index, or -1 outside a step.</param>
 /// <param name="Rep">Zero-based repetition index within the step.</param>
 public sealed record LiveLogEntryDto(
     long Id,
@@ -256,7 +256,7 @@ public sealed record StoredBeeDetail(
 /// <param name="BeeOutcome">Numeric outcome code of the emitting bee.</param>
 /// <param name="IsFailed"><see langword="true"/> when the emitting bee failed or was canceled.</param>
 /// <param name="IsSlow"><see langword="true"/> when the emitting bee was classified as slow.</param>
-/// <param name="Step">Zero-based step index during which the log was emitted.</param>
+/// <param name="Step">Zero-based step index, or -1 outside a step.</param>
 public sealed record StoredLogRow(
     long Id,
     int Sequence,

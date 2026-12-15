@@ -45,7 +45,7 @@ public sealed record RecordedCall(
 /// <param name="Message">Formatted log message.</param>
 /// <param name="Exception">Optional formatted exception details associated with the log entry.</param>
 /// <param name="CallIndex">Optional zero-based index into <see cref="ExecutionResult.Calls"/> if emitted during a call.</param>
-/// <param name="Step">Zero-based step index during which this log was emitted.</param>
+/// <param name="Step">Zero-based step index, or -1 outside a step.</param>
 /// <param name="Rep">Zero-based repetition index within the step.</param>
 public sealed record RecordedLog(
     double AtSeconds,

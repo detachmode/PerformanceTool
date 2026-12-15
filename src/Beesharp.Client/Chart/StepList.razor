@@ -7,6 +7,22 @@
     while (tailFrom > 0 && Steps[tailFrom - 1].State == StepState.Pending) tailFrom--;
     var shown = !showPending && Steps.Count - tailFrom >= 3 ? tailFrom : Steps.Count;
 }
+@if (Logs?.Any(l => l.Step < 0) == true || LiveLogs?.Any(l => l.Step < 0) == true)
+{
+    <details class="entry-logs" open>
+        <summary>Outside steps</summary>
+        <div class="sl-console compact wrap" role="log" aria-label="Logs outside steps">
+            @foreach (var line in (LiveLogs ?? []).Where(l => l.Step < 0))
+            {
+                <SerilogLine Timestamp="line.Timestamp" Level="@line.Level" Message="@line.Message" Exception="@line.Exception" />
+            }
+            @foreach (var line in (Logs ?? []).Where(l => l.Step < 0))
+            {
+                <SerilogLine Timestamp="line.Timestamp" Level="@line.Level" Message="@line.Message" Exception="@line.Exception" />
+            }
+        </div>
+    </details>
+}
 <ol class="stepper" aria-label="@AriaLabel">
     @for (var rowIdx = 0; rowIdx < shown; rowIdx++)
     {

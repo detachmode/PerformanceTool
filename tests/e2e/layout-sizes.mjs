@@ -149,6 +149,16 @@ try {
       await page.locator('.endpoint-sheet .sheet-close').click();
     }
     await state('logs', () => go('logs'));
+    if (!phone) {
+      const levels = page.locator('.lg-filters [aria-label="Level"] button');
+      const scenario = page.locator('.lg-filters [aria-label="Scenario"] button').first();
+      await scenario.waitFor();
+      const top = (await scenario.boundingBox()).y;
+      await scenario.click();
+      await page.waitForSelector('.lg-filters [aria-label="Scenario"] button[aria-pressed="true"]');
+      if (await levels.count() !== 6 || (await scenario.boundingBox()).y !== top)
+        throw new Error('Changing the log scenario moved the filters or hid a level');
+    }
     await go('overview');
     await page.waitForSelector('.run-overview');
     await state('editor', () => go('editor'));

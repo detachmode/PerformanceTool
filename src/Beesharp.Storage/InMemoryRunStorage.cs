@@ -160,7 +160,14 @@ public sealed class InMemoryRunStorage : IRunStorage
     }
 
     /// <inheritdoc />
-    public void EnqueueHostLog(string runId, double atSeconds, string level, string message, string? exception = null)
+    public void EnqueueHostLog(string runId, double atSeconds, string level, string message, string? exception = null) =>
+        AddRunLog(runId, ProgramLogEntry.Host, atSeconds, level, message, exception);
+
+    /// <inheritdoc />
+    public void EnqueueEntryLog(string runId, int entry, RecordedLog log) =>
+        AddRunLog(runId, entry, log.AtSeconds, log.Level, log.Message, log.Exception);
+
+    private void AddRunLog(string runId, int entry, double atSeconds, string level, string message, string? exception)
     {
         var isFailed = string.Equals(level, "Error", StringComparison.OrdinalIgnoreCase);
         var isSlow = string.Equals(level, "Warning", StringComparison.OrdinalIgnoreCase);
@@ -172,9 +179,9 @@ public sealed class InMemoryRunStorage : IRunStorage
             if (bucket.Logs.Count >= MaxLogsPerRun) bucket.Logs.RemoveAt(0);
             bucket.Logs.Add(new StoredLogRow(
                 Interlocked.Increment(ref nextLogId),
-                ProgramLogEntry.Host, "Host", ProgramLogEntry.Host,
+                entry >= 0 ? -1 : ProgramLogEntry.Host, entry >= 0 ? $"Scenario #{entry + 1}" : "Host", entry,
                 atSeconds, level, message, exception, null,
-                outcome, isFailed, isSlow, 0));
+                outcome, isFailed, isSlow, entry >= 0 ? -1 : 0));
         }
     }
 
@@ -249,6 +256,7 @@ public sealed class InMemoryRunStorage : IRunStorage
         if (step && q.Step is { } st && l.Step != st) return false;
         if (q.Bee is { } a && l.Sequence != a) return false;
         if (!string.IsNullOrWhiteSpace(q.BeeName) && !string.Equals(l.BeeName, q.BeeName.Trim(), StringComparison.OrdinalIgnoreCase)) return false;
+        if (l.Entry >= 0 && l.Sequence < 0 && (q.Outcome.HasValue || q.Failed.HasValue || q.Slow.HasValue)) return false;
         if (q.Outcome is { } o && l.BeeOutcome != o) return false;
         if (q.Failed is { } fl && l.IsFailed != fl) return false;
         if (q.Slow is { } sl && l.IsSlow != sl) return false;

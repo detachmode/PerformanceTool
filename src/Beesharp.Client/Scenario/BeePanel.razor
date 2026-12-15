@@ -71,6 +71,7 @@
             }
             else if (tab == BeeTab.Logs)
             {
+                @SharedLogs
                 @if (detail.Logs.Count == 0)
                 {
                     <div class="sl-console compact @(beeLogWrap ? "wrap" : "nowrap")" role="log" aria-label="Logs of @fb.Name">
@@ -143,6 +144,7 @@
             }
             else if (tab == BeeTab.Logs)
             {
+                @SharedLogs
                 @if (DataMode.IsFakeMode)
                 {
                     <div class="sl-console compact @(beeLogWrap ? "wrap" : "nowrap")" role="log" aria-live="polite" aria-label="Live logs of @ra.Name">
@@ -262,6 +264,13 @@
         }
         SyncLogPoll();
     }
+
+    private RenderFragment SharedLogs => @<text>
+        @if (!DataMode.IsFakeMode && !Selection && !string.IsNullOrEmpty(ApiRun.CurrentRunId))
+        {
+            <EntryLogs @key="(ApiRun.CurrentRunId, Index, Snapshot.Running)" Entry="Index" StartedUtc="ApiRun.CurrentStartedUtc" Wrap="beeLogWrap" />
+        }
+    </text>;
 
     private RenderFragment Nav => @<div class="bp-btns">
         @if (ShowNav)

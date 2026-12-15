@@ -641,7 +641,7 @@ public sealed class ScenarioContext
             _ => "Information",
         };
         int? callIdx = currentCallIndex >= 0 ? currentCallIndex : null;
-        logSink(new RecordedLog(runSeconds(), levelName, message, exception?.Message, callIdx, Math.Max(0, CurrentStep), CurrentRep));
+        logSink(new RecordedLog(runSeconds(), levelName, message, exception?.Message, callIdx, CurrentStep, CurrentRep));
     }
 
     /// <summary>Sends a request, reads the whole body (so transfer time is included) and maps it to an outcome.</summary>

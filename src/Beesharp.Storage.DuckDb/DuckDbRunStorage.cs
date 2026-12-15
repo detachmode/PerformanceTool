@@ -52,7 +52,7 @@ public sealed partial class DuckDbRunStorage : IRunStorage
     private abstract record WriteOp;
     private sealed record StartRunOp(string RunId, DateTimeOffset StartedUtc, string PlanJson, string? StepsJson) : WriteOp;
     private sealed record BeeOp(string RunId, ExecutionResult Result, int BeeOutcome, int SlowCalls) : WriteOp;
-    private sealed record HostLogOp(string RunId, double AtSeconds, string Level, string Message, string? Exception) : WriteOp;
+    private sealed record RunLogOp(string RunId, int Entry, double AtSeconds, string Level, string Message, string? Exception) : WriteOp;
     private sealed record FinishRunOp(string RunId, DateTimeOffset FinishedUtc, string State, double ElapsedSeconds, string? Error) : WriteOp;
     private sealed record FlushOp(TaskCompletionSource Done) : WriteOp;
 
@@ -351,7 +351,11 @@ public sealed partial class DuckDbRunStorage : IRunStorage
     /// <param name="message">Log message text.</param>
     /// <param name="exception">Optional formatted exception details.</param>
     public void EnqueueHostLog(string runId, double atSeconds, string level, string message, string? exception = null) =>
-        queue.Writer.TryWrite(new HostLogOp(runId, atSeconds, level, message, exception));
+        queue.Writer.TryWrite(new RunLogOp(runId, ProgramLogEntry.Host, atSeconds, level, message, exception));
+
+    /// <inheritdoc />
+    public void EnqueueEntryLog(string runId, int entry, RecordedLog log) =>
+        queue.Writer.TryWrite(new RunLogOp(runId, entry, log.AtSeconds, log.Level, log.Message, log.Exception));
 
     /// <summary>
     /// Enqueues a run-finished update recording the final run state, elapsed duration, and any terminal error.
@@ -626,7 +630,7 @@ public sealed partial class DuckDbRunStorage : IRunStorage
     private void WriteBatch(List<WriteOp> batch)
     {
         var beesToAppend = new List<BeeOp>();
-        var hostLogsToAppend = new List<HostLogOp>();
+        var runLogsToAppend = new List<RunLogOp>();
 
         foreach (var op in batch)
         {
@@ -634,7 +638,7 @@ public sealed partial class DuckDbRunStorage : IRunStorage
             {
                 case StartRunOp s:
                     FlushBees(beesToAppend);
-                    FlushHostLogs(hostLogsToAppend);
+                    FlushRunLogs(runLogsToAppend);
                     activeRunId = s.RunId;
                     liveShedStage = 0;
                     lastRetentionCheckTick = Environment.TickCount64;
@@ -660,16 +664,18 @@ public sealed partial class DuckDbRunStorage : IRunStorage
                     break;
 
                 case BeeOp a:
+                    if (runLogsToAppend.Count > 0) FlushRunLogs(runLogsToAppend);
                     beesToAppend.Add(a);
                     break;
 
-                case HostLogOp h:
-                    hostLogsToAppend.Add(h);
+                case RunLogOp h:
+                    if (h.Entry >= 0) FlushBees(beesToAppend);
+                    runLogsToAppend.Add(h);
                     break;
 
                 case FinishRunOp f:
                     FlushBees(beesToAppend);
-                    FlushHostLogs(hostLogsToAppend);
+                    FlushRunLogs(runLogsToAppend);
                     using (var cmd = conn.CreateCommand())
                     {
                         cmd.CommandText = """
@@ -696,16 +702,15 @@ public sealed partial class DuckDbRunStorage : IRunStorage
         }
 
         FlushBees(beesToAppend);
-        FlushHostLogs(hostLogsToAppend);
+        FlushRunLogs(runLogsToAppend);
     }
 
-    private void FlushHostLogs(List<HostLogOp> hostLogs)
+    private void FlushRunLogs(List<RunLogOp> runLogs)
     {
-        if (hostLogs.Count == 0) return;
-        int hostEntry = ProgramLogEntry.Host;
+        if (runLogs.Count == 0) return;
         using (var logApp = conn.CreateAppender("logs"))
         {
-            foreach (var h in hostLogs)
+            foreach (var h in runLogs)
             {
                 var isFailed = string.Equals(h.Level, "Error", StringComparison.OrdinalIgnoreCase);
                 var isSlow = string.Equals(h.Level, "Warning", StringComparison.OrdinalIgnoreCase);
@@ -713,9 +718,9 @@ public sealed partial class DuckDbRunStorage : IRunStorage
                 logApp.CreateRow()
                     .AppendValue(Interlocked.Increment(ref nextLogId))
                     .AppendValue(h.RunId)
-                    .AppendValue(hostEntry)
-                    .AppendValue("Host")
-                    .AppendValue(hostEntry)
+                    .AppendValue(h.Entry >= 0 ? -1 : ProgramLogEntry.Host)
+                    .AppendValue(h.Entry >= 0 ? $"Scenario #{h.Entry + 1}" : "Host")
+                    .AppendValue(h.Entry)
                     .AppendValue(h.AtSeconds)
                     .AppendValue(LevelRank(h.Level))
                     .AppendValue(h.Level)
@@ -725,12 +730,12 @@ public sealed partial class DuckDbRunStorage : IRunStorage
                     .AppendValue(outcome)
                     .AppendValue(isFailed)
                     .AppendValue(isSlow)
-                    .AppendValue(0)
+                    .AppendValue(h.Entry >= 0 ? -1 : 0)
                     .AppendValue(0)
                     .EndRow();
             }
         }
-        hostLogs.Clear();
+        runLogs.Clear();
     }
 
     private void FlushBees(List<BeeOp> beesToAppend)
@@ -1147,6 +1152,7 @@ public sealed partial class DuckDbRunStorage : IRunStorage
         if (step && query.Step is { } st) { where.Append($" AND COALESCE(step, 0) = ${NextIdx()}"); args.Add(st); }
         if (query.Bee is { } a) { where.Append($" AND sequence = ${NextIdx()}"); args.Add(a); }
         if (!string.IsNullOrWhiteSpace(query.BeeName)) { where.Append($" AND bee_name = ${NextIdx()}"); args.Add(query.BeeName.Trim()); }
+        if (query.Outcome.HasValue || query.Failed.HasValue || query.Slow.HasValue) where.Append(" AND (entry < 0 OR sequence >= 0)");
         if (query.Outcome is { } o) { where.Append($" AND bee_outcome = ${NextIdx()}"); args.Add(o); }
         if (query.Failed is { } fl) { where.Append($" AND is_failed = ${NextIdx()}"); args.Add(fl); }
         if (query.Slow is { } sl) { where.Append($" AND is_slow = ${NextIdx()}"); args.Add(sl); }

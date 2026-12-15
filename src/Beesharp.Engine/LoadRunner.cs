@@ -91,8 +91,12 @@ public sealed class LoadRunner(ScenarioCatalog catalog)
 
         // Bind parameters and run StartupAsync lifecycle hooks once per scenario entry before any bees start (brain 0040).
         var boundParams = new object[plan.Scenarios.Count];
-                var backgrounds = new ScenarioBackgroundHost[plan.Scenarios.Count];
+        var backgrounds = new ScenarioBackgroundHost[plan.Scenarios.Count];
         var startedEntries = new List<int>(plan.Scenarios.Count);
+
+        // Entry hooks share the run clock but never belong to an individual bee or step.
+        Action<RecordedLog>? EntrySink(int entry, string phase) => onLiveLog is null ? null :
+            log => onLiveLog(new LiveLogEvent(-1, entry, log with { Message = $"[{phase}] {log.Message}", Step = -1 }));
 
         try
         {
@@ -101,14 +105,14 @@ public sealed class LoadRunner(ScenarioCatalog catalog)
                 boundParams[i] = scenarios[i].Spec.Bind(resolved[i]);
                 scenarios[i].Spec.ResolveSecrets(boundParams[i]);
                 backgrounds[i] = new ScenarioBackgroundHost(ct);
-                var entryIdx = i;
                 var startupCtx = new ScenarioContext(
                     http,
                     env,
                     ct,
                     data.EntryBagFor(i, new DataWriter(DataWriterKind.Startup, i)),
                     backgrounds[i],
-                    structuredLogSink: onLiveLog is null ? null : l => onLiveLog(new LiveLogEvent(-1, entryIdx, l)),
+                    structuredLogSink: EntrySink(i, "Startup"),
+                    runSeconds: () => runClock.Elapsed.TotalSeconds,
                     runBag: data.RunBagFor(new DataWriter(DataWriterKind.Startup, i)));
                 await scenarios[i].StartupAsync(boundParams[i], startupCtx, ct);
                 startedEntries.Add(i);
@@ -240,7 +244,7 @@ public sealed class LoadRunner(ScenarioCatalog catalog)
                 {
                     var msg = ex.InnerException?.Message ?? ex.Message;
                     var formatted = ScenarioExceptionFormatter.Format(ex, scenario.GetType().Assembly);
-                    var errLog = new RecordedLog(clockRef.Elapsed.TotalSeconds, "Error", $"Unhandled exception: {msg}", formatted, Step: Math.Max(0, ctx.CurrentStep), Rep: ctx.CurrentRep);
+                    var errLog = new RecordedLog(clockRef.Elapsed.TotalSeconds, "Error", $"Unhandled exception: {msg}", formatted, Step: ctx.CurrentStep, Rep: ctx.CurrentRep);
                     lock (logs) logs.Add(errLog);
                     onLiveLog?.Invoke(new LiveLogEvent(seq, entry, errLog));
                     outcome = ScenarioOutcome.Failed(msg);
@@ -288,6 +292,8 @@ public sealed class LoadRunner(ScenarioCatalog catalog)
                 {
                     var teardownCtx = new ScenarioContext(http, env, CancellationToken.None,
                         data.EntryBagFor(idx, new DataWriter(DataWriterKind.Teardown, idx)),
+                        structuredLogSink: EntrySink(idx, "Teardown"),
+                        runSeconds: () => runClock.Elapsed.TotalSeconds,
                         runBag: data.RunBagFor(new DataWriter(DataWriterKind.Teardown, idx)));
                     await scenarios[idx].TeardownAsync(boundParams[idx], teardownCtx, CancellationToken.None);
                 }

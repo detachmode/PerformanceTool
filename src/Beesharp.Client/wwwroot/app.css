@@ -1774,6 +1774,15 @@ button.step-now.bad:hover { text-decoration: underline; text-underline-offset: 3
 .scn-right > .bp > .bee-error { margin: .6rem 1.1rem 0; font-size: .82rem; }
 .bp-body { flex: 1; min-height: 0; overflow-y: auto; padding: .9rem 1.1rem 1.4rem; }
 .bp-body .sl-console.compact { max-height: none; }
+.entry-logs { margin-bottom: .85rem; min-width: 0; flex: none; }
+.entry-logs summary, .bee-log-heading { color: var(--muted); font-size: .78rem; font-weight: 600; margin-bottom: .4rem; }
+.entry-logs summary { cursor: pointer; }
+.entry-logs summary span { margin-left: .35rem; font-variant-numeric: tabular-nums; color: var(--faint); }
+.bp-body .entry-logs .sl-console { max-height: 12rem; overflow: auto; overscroll-behavior: contain; }
+.entry-logs .sl-line { padding: .2rem .1rem; }
+.entry-logs .sl-line + .sl-line { border-top: 1px solid var(--border); margin-top: .15rem; padding-top: .35rem; }
+.entry-logs .sl-head { display: block; font-size: .68rem; color: var(--muted); }
+.entry-logs .link-btn { margin-top: .35rem; font-size: .77rem; }
 .bp-body .calls { margin: 0; }
 .bp-body .call { grid-template-columns: minmax(0, 3fr) minmax(1.5rem, 1.2fr) 3.6rem 3rem; gap: .5rem; }   /* the name gets the room: it tells calls apart (brain 0072) */
 .bp-body .stp-time { white-space: nowrap; }
@@ -1812,7 +1821,7 @@ button.step-now.bad:hover { text-decoration: underline; text-underline-offset: 3
 .main:has(.logs-page) { max-width: none; padding: var(--top-h) 0 0; }
 .logs-page { position: relative; display: grid; grid-template-columns: var(--logs-left, 250px) minmax(0, 1fr); height: calc(100dvh - var(--top-h)); background: var(--bg); }
 .lg-filters { overflow-y: auto; padding: .9rem .7rem 1.2rem; border-right: 1px solid var(--border); display: flex; flex-direction: column; gap: 1.1rem; min-height: 0; }
-.lg-group { display: flex; flex-direction: column; gap: 1px; }
+.lg-group { flex: none; display: flex; flex-direction: column; gap: 1px; }
 .lg-group h2 { font-size: .72rem; font-weight: 600; color: var(--muted); margin: 0 0 .25rem .6rem; letter-spacing: .01em; overflow-wrap: anywhere; }
 .lg-opt { display: flex; align-items: baseline; justify-content: space-between; gap: .6rem; width: 100%; text-align: left; background: none; border: 0; border-radius: var(--radius-sm); padding: .36rem .6rem; color: var(--text); cursor: pointer; font-size: .84rem; transition: background-color .12s; }
 .lg-opt:hover { background: color-mix(in srgb, var(--panel2) 70%, transparent); }

@@ -30,6 +30,21 @@ public sealed class LogFacetsTests
     }
 
     [Theory, MemberData(nameof(Providers))]
+    public Task Entry_logs_have_no_bee_or_step_and_keep_their_scenario(string provider) => WithRunAsync(provider, async storage =>
+    {
+        storage.EnqueueEntryLog("r", 1, new RecordedLog(1, "Information", "session ready"));
+        await storage.FlushAsync();
+        var page = await storage.QueryLogsAsync("r", new LogQuery(Entry: 1, Step: -1));
+        var row = Assert.Single(page.Items);
+        Assert.Equal(-1, row.Sequence);
+        Assert.Equal("session ready", row.Message);
+        Assert.Empty((await storage.QueryLogsAsync("r", new LogQuery(Entry: 1, Step: -1, Failed: false))).Items);
+        Assert.Equal(0, (await storage.QueryLogsAsync("r", new LogQuery(Entry: 0, Bee: -1))).TotalCount);
+        Assert.Equal(1, (await storage.QueryLogsAsync("r", new LogQuery(Entry: 1, Step: 0))).TotalCount);
+        Assert.Single((await storage.GetBeeDetailAsync("r", 2))!.Logs);
+    });
+
+    [Theory, MemberData(nameof(Providers))]
     public Task The_step_filter_keeps_only_the_lines_of_that_step(string provider) => WithRunAsync(provider, async storage =>
     {
         var page = await storage.QueryLogsAsync("r", new LogQuery(Entry: 0, Step: 1));
