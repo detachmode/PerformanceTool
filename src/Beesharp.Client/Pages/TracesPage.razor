@@ -7,146 +7,219 @@
 @inject IJSRuntime JS
 
 <PageTitle>Downstream traces · Beesharp</PageTitle>
-<section class="tx tnum" aria-label="Downstream traces">
-    <div class="tx-tools tx-controls">
-        @if (!string.IsNullOrEmpty(Branch))
-        {
-            <button type="button" class="btn ghost small tx-back-btn" title="Go back" @onclick="GoBack">← Back</button>
-        }
-        <label class="tx-field"><span>Run</span>
-            <select value="@run" @onchange="e => Go(e.Value?.ToString(), null)">
-                @if (!runs.Any(r => r.RunId == run)) { <option value="@run">@run</option> }
-                @foreach (var r in runs)
-                {
-                    <option value="@r.RunId">@r.StartedUtc.ToLocalTime().ToString("dd MMM · HH:mm:ss") · @r.StoredTraceCount stored</option>
-                }
-            </select>
-        </label>
-        <PageFilter Label="saved traces" @bind-Value="filter" />
-        @if (selected != null && steps.Count > 0)
-        {
-            <label class="tx-field">Step
-                <select aria-label="Isolate step" class="@AlertClass(stepSpeeds.GetValueOrDefault(StepSelection))" value="@StepSelection" @onchange="e => ChooseStep(e.Value?.ToString())">
-                    <option value="">All steps</option>
-                    @if (StepSelection == "branch") { <option value="branch" disabled>Focused branch</option> }
-                    @foreach (var step in steps)
+<section class="tx tnum @(railCollapsed ? "rail-off" : "") @(pin != null ? "has-pin" : "")" aria-label="Downstream traces">
+    <PageFilter Label="saved traces" @bind-Value="filter" />
+    <aside class="tx-rail" aria-label="Saved traces">
+        <div class="tx-rail-head">
+            <label class="tx-field tx-run-field"><span>Run</span>
+                <select value="@run" @onchange="e => Go(e.Value?.ToString(), null)">
+                    @if (!runs.Any(r => r.RunId == run)) { <option value="@run">@run</option> }
+                    @foreach (var r in runs)
                     {
-                        <option class="@AlertClass(stepSpeeds[step.SpanId])" value="@step.SpanId">@StepLabel(step)</option>
+                        <option value="@r.RunId">@r.StartedUtc.ToLocalTime().ToString("dd MMM · HH:mm:ss") · @r.StoredTraceCount stored</option>
                     }
                 </select>
             </label>
-            @if (NextSlowStep() is { } next)
+            @if (run != null && stored.Count > 0)
             {
-                <button class="btn ghost small tx-jump" title="Isolate @next.Name" @onclick="() => ChooseStep(next.SpanId)">@(StepSelection == "" ? "Show slow step" : "Next slow step") →</button>
+                var slowCount = stored.Count(HasSlow);
+                var failCount = stored.Count(HasFailed);
+                <div class="tx-rail-meta">
+                    <div class="tx-chips" role="group" aria-label="Filter saved traces">
+                        <button type="button" class="yt-chip @(kindFilter == TraceKindFilter.All ? "on" : "")"
+                                aria-pressed="@Aria.Bool(kindFilter == TraceKindFilter.All)"
+                                @onclick="() => kindFilter = TraceKindFilter.All">All <b>@stored.Count</b></button>
+                        @if (failCount > 0)
+                        {
+                            <button type="button" class="yt-chip tx-chip-bad @(kindFilter == TraceKindFilter.Failed ? "on" : "")"
+                                    aria-pressed="@Aria.Bool(kindFilter == TraceKindFilter.Failed)"
+                                    @onclick="() => kindFilter = TraceKindFilter.Failed">Failed <b>@failCount</b></button>
+                        }
+                        @if (slowCount > 0)
+                        {
+                            <button type="button" class="yt-chip tx-chip-slow @(kindFilter == TraceKindFilter.Slow ? "on" : "")"
+                                    aria-pressed="@Aria.Bool(kindFilter == TraceKindFilter.Slow)"
+                                    @onclick="() => kindFilter = TraceKindFilter.Slow">Slow <b>@slowCount</b></button>
+                        }
+                    </div>
+                    @if (!string.IsNullOrWhiteSpace(filter))
+                    {
+                        <button type="button" class="tx-filter-tag" title="Clear search filter" @onclick='() => filter = ""'>
+                            “@filter.Trim()” <span aria-hidden="true">×</span>
+                        </button>
+                    }
+                </div>
             }
-        }
-    </div>
-    @if (run != null && stored.Count > 0)
-    {
-        <section class="tx-saved" aria-label="Saved traces">
-            <div>Saved traces <b>@stored.Count(Matches)</b></div>
+        </div>
+        @if (run != null && stored.Count > 0)
+        {
+            var visibleSaved = stored.Where(Matches).ToList();
             <div class="tx-results">
-                @foreach (var item in stored.Where(Matches))
+                @foreach (var item in visibleSaved)
                 {
-                    <button class="tx-entry" aria-pressed="@Aria.Bool(item.Sequence + 1 == bee)" @onclick="() => Go(run, item.Sequence + 1)">
-                        <strong class="@AlertClass(item.SelectedFor.Select(ReasonSpeed).DefaultIfEmpty().Max())">B@(item.Sequence + 1)</strong>
-                        <code title="@item.TraceId">@item.TraceId</code>
-                        <span title="@string.Join(" · ", item.SelectedFor)">
-                            @for (var i = 0; i < item.SelectedFor.Count; i++)
-                            {
-                                var reason = item.SelectedFor[i];
-                                if (i > 0) { <text> · </text> }
-                                if (AlertClass(ReasonSpeed(reason)) is { } alert)
-                                {
-                                    <b class="@alert">@reason</b>
-                                }
-                                else { @reason }
-                            }
+                    var worst = item.SelectedFor.Select(ReasonSpeed).DefaultIfEmpty().Max();
+                    <button type="button" class="tx-entry" aria-pressed="@Aria.Bool(item.Sequence + 1 == bee)" @onclick="() => Go(run, item.Sequence + 1)">
+                        <span class="tx-entry-top">
+                            <strong class="@AlertClass(worst)">B@(item.Sequence + 1)</strong>
+                            <span class="tx-entry-spans">@item.SpanCount spans@(item.Truncated ? " · partial" : "")</span>
                         </span>
-                        <span>@item.SpanCount spans@(item.Truncated ? " · partial" : "")</span>
+                        @if (item.SelectedFor.Count > 0)
+                        {
+                            <span class="tx-entry-reasons" title="@string.Join(" · ", item.SelectedFor)">
+                                @for (var i = 0; i < item.SelectedFor.Count; i++)
+                                {
+                                    var reason = item.SelectedFor[i];
+                                    if (i > 0) { <text> · </text> }
+                                    if (AlertClass(ReasonSpeed(reason)) is { } alert)
+                                    {
+                                        <b class="@alert">@reason</b>
+                                    }
+                                    else { @reason }
+                                }
+                            </span>
+                        }
+                        <code title="@item.TraceId">@item.TraceId</code>
                     </button>
                 }
-                @if (!stored.Any(Matches)) { <p class="muted">No stored traces match this filter.</p> }
+                @if (visibleSaved.Count == 0) { <p class="muted tx-rail-empty">No stored traces match this filter.</p> }
             </div>
-        </section>
-    }
-    else if (!busy && run != null && indexReady)
-    {
-        <div class="tx-saved tx-empty">
-            <strong>No traces stored in Beesharp for this run.</strong>
-            <span>Open a bee to check for an on-demand trace. For future runs, set <code>TraceStore.Url</code> in the run environment to save selected traces.</span>
-        </div>
-    }
-    @if (busy) { <p role="status">Loading trace…</p> }
-    else if (message != null) { <p role="status">@message</p> }
-    @if (trace is { Found: true } && selected != null && rows.Count > 0)
-    {
-        @if (trace.SelectedFor.Contains("on demand"))
-        {
-            <p class="muted">Jaeger · on demand · unsaved</p>
         }
-        @if (trace.Note != null) { <p class="muted">@trace.Note</p> }
-        <div class="tx-list" @onmouseleave="ClearHover">
-                <div class="tx-row tx-head muted">
-                    <span class="tx-head-name">
-                        <span>B@(bee) · @rows.Count @(rows.Count == 1 ? "span" : "spans")</span>
-                    </span>
-                    <span class="tx-axis">@Ms(start)<span>@Ms(end)</span></span>
-                    <span>Duration</span>
+        else if (!busy && run != null && indexReady)
+        {
+            <div class="tx-empty">
+                <strong>No traces stored in Beesharp for this run.</strong>
+                <span>Open a bee to check for an on-demand trace. For future runs, set <code>TraceStore.Url</code> in the run environment to save selected traces.</span>
+            </div>
+        }
+    </aside>
+
+    <div class="tx-work">
+        <div class="tx-bar tx-controls">
+            <button type="button" class="icon-btn tx-rail-toggle"
+                    aria-label="@(railCollapsed ? "Show saved traces" : "Hide saved traces")"
+                    aria-pressed="@Aria.Bool(!railCollapsed)"
+                    title="@(railCollapsed ? "Show saved traces" : "Hide saved traces")"
+                    @onclick="() => railCollapsed = !railCollapsed">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <rect x="3" y="4" width="18" height="16" rx="2"/><line x1="9" y1="4" x2="9" y2="20"/>
+                </svg>
+            </button>
+            @if (!string.IsNullOrEmpty(Branch))
+            {
+                <button type="button" class="btn ghost small tx-back-btn" title="Go back" @onclick="GoBack">← Back</button>
+            }
+            @if (trace is { Found: true } && rows.Count > 0)
+            {
+                <div class="tx-who">
+                    <strong>B@(bee)</strong>
+                    <span>@rows.Count @(rows.Count == 1 ? "span" : "spans")</span>
+                    <span>@Ms(end - start)</span>
+                    @if (trace.SelectedFor.Contains("on demand"))
+                    {
+                        <span class="tx-ondemand">Jaeger · unsaved</span>
+                    }
                 </div>
-                @foreach (var s in rows)
-                {
-                    var hasChildren = tree.HasChildren(s.SpanId);
-                    var ownSpeed = TraceTree.ClassifySpeed(s);
-                    var childWorst = hasChildren ? tree.DescendantWorstSpeed(s.SpanId) : SpanSpeed.Fast;
-                    var childAlert = childWorst > SpanSpeed.Fast && childWorst > ownSpeed ? childWorst : SpanSpeed.Fast;
-                    var childAlertCss = childAlert == SpanSpeed.Failed ? "has-fail" : childAlert == SpanSpeed.Slow ? "has-slow" : "";
-                    var childAlertTip = childAlert == SpanSpeed.Failed ? "Contains a failed child span" : childAlert == SpanSpeed.Slow ? "Contains a slow child span" : null;
-                    <div class="tx-row tx-item @(selected == s ? "picked" : "")"
-                         role="button"
-                         tabindex="0"
-                         aria-label="@(childAlertTip == null ? Tip(s) : $"{Tip(s)} · {childAlertTip}")"
-                         @onclick="() => SelectSpan(s)"
-                         @onkeyup="e => OnRowKey(e, s)"
-                         @onmouseenter="e => OnHover(s, e)"
-                         @onmousemove="e => OnHoverMove(s, e)"
-                         @onmouseleave="() => OnLeave(s)">
-                        <div class="tx-name" style="--depth:@Math.Min(8, s.Depth - minDepth)">
-                            <span class="tx-label"><small style="color:@ServiceColor(s)">@s.Service</small><span>@TracePercentiles.Operation(s)</span></span>
-                        </div>
-                        <span class="tx-track"><i data-span-bar="@s.SpanId" class="@childAlertCss" style="@Bar(s)" title="@childAlertTip"></i></span>
-                        <span class="tx-time">
-                            @if (ownSpeed is SpanSpeed.Slow or SpanSpeed.Failed)
+            }
+            @if (selected != null && steps.Count > 0)
+            {
+                <div class="tx-bar-right">
+                    <label class="tx-field"><span>Step</span>
+                        <select aria-label="Isolate step" class="@AlertClass(stepSpeeds.GetValueOrDefault(StepSelection))" value="@StepSelection" @onchange="e => ChooseStep(e.Value?.ToString())">
+                            <option value="">All steps</option>
+                            @if (StepSelection == "branch") { <option value="branch" disabled>Focused branch</option> }
+                            @foreach (var step in steps)
                             {
-                                <strong style="color:@Color(s)">@ownSpeed</strong>
+                                <option class="@AlertClass(stepSpeeds[step.SpanId])" value="@step.SpanId">@StepLabel(step)</option>
                             }
-                            @Ms(s.DurationMs)
+                        </select>
+                    </label>
+                    @if (NextSlowStep() is { } next)
+                    {
+                        <button type="button" class="btn ghost small tx-jump" title="Isolate @next.Name" @onclick="() => ChooseStep(next.SpanId)">@(StepSelection == "" ? "Show slow step" : "Next slow step") →</button>
+                    }
+                </div>
+            }
+        </div>
+
+        @if (busy)
+        {
+            <div class="tx-status" role="status">Loading trace…</div>
+        }
+        else if (message != null && (trace is not { Found: true } || rows.Count == 0))
+        {
+            <div class="tx-status" role="status">@message</div>
+        }
+
+        @if (trace is { Found: true } && selected != null && rows.Count > 0)
+        {
+            @if (message != null || trace.Note != null)
+            {
+                <div class="tx-banner muted" role="status">@(message ?? trace.Note)</div>
+            }
+            <div class="tx-stage">
+                <div class="tx-list" @onmouseleave="ClearHover">
+                    <div class="tx-row tx-head muted">
+                        <span class="tx-head-name">
+                            <span>B@(bee) · @rows.Count @(rows.Count == 1 ? "span" : "spans")</span>
                         </span>
+                        <span class="tx-axis">@Ms(start)<span>@Ms(end)</span></span>
+                        <span>Duration</span>
+                    </div>
+                    @foreach (var s in rows)
+                    {
+                        var hasChildren = tree.HasChildren(s.SpanId);
+                        var ownSpeed = TraceTree.ClassifySpeed(s);
+                        var childWorst = hasChildren ? tree.DescendantWorstSpeed(s.SpanId) : SpanSpeed.Fast;
+                        var childAlert = childWorst > SpanSpeed.Fast && childWorst > ownSpeed ? childWorst : SpanSpeed.Fast;
+                        var childAlertCss = childAlert == SpanSpeed.Failed ? "has-fail" : childAlert == SpanSpeed.Slow ? "has-slow" : "";
+                        var childAlertTip = childAlert == SpanSpeed.Failed ? "Contains a failed child span" : childAlert == SpanSpeed.Slow ? "Contains a slow child span" : null;
+                        <div class="tx-row tx-item @(selected == s ? "picked" : "")"
+                             role="button"
+                             tabindex="0"
+                             aria-label="@(childAlertTip == null ? Tip(s) : $"{Tip(s)} · {childAlertTip}")"
+                             @onclick="() => SelectSpan(s)"
+                             @onkeyup="e => OnRowKey(e, s)"
+                             @onmouseenter="e => OnHover(s, e)"
+                             @onmousemove="e => OnHoverMove(s, e)"
+                             @onmouseleave="() => OnLeave(s)">
+                            <div class="tx-name" style="--depth:@Math.Min(8, s.Depth - minDepth)">
+                                <span class="tx-label"><small style="color:@ServiceColor(s)">@s.Service</small><span>@TracePercentiles.Operation(s)</span></span>
+                            </div>
+                            <span class="tx-track"><i data-span-bar="@s.SpanId" class="@childAlertCss" style="@Bar(s)" title="@childAlertTip"></i></span>
+                            <span class="tx-time">
+                                @if (ownSpeed is SpanSpeed.Slow or SpanSpeed.Failed)
+                                {
+                                    <strong style="color:@Color(s)">@ownSpeed</strong>
+                                }
+                                @Ms(s.DurationMs)
+                            </span>
+                        </div>
+                    }
+                </div>
+                @if (pin != null)
+                {
+                    <div @key="pin" id="span-details" class="tx-pinned" role="region" aria-label="Span details" @onkeydown='e => { if (e.Key == "Escape") pin = null; }'>
+                        <SpanInspector Span="selected" ServiceColor="@ServiceColor(selected)" Pinned="true" TraceId="@trace.TraceId"
+                                       Spans="trace.Spans" Close="() => pin = null"
+                                       Copy="() => CopySpanAsync(selected)" Copied="@(copiedSpanId == selected.SpanId)"
+                                       Focus="@(selected.SpanId == Branch ? default : EventCallback.Factory.Create(this, () => FocusBranch(selected.SpanId)))">
+                            <SpanBenchmarks Trace="trace" Span="selected" Bee="bee" Branch="@Branch" Previous="comparison" Jump="JumpToExample" />
+                        </SpanInspector>
                     </div>
                 }
             </div>
-        @if (pin == null && hovered is { } h)
-        {
-            var anchorY = popHasBar ? (popBarTop + popBarBottom) / 2.0 : hoverY;
-            var placeAbove = anchorY >= viewportH * 0.52;
-            <div class="tx-popover @(placeAbove ? "above" : "below")" style="@PopoverStyle(placeAbove)" role="tooltip">
-                <div class="tx-pop-body">
-                    <SpanInspector Span="h" ServiceColor="@ServiceColor(h)" />
+            @if (pin == null && hovered is { } h)
+            {
+                var anchorY = popHasBar ? (popBarTop + popBarBottom) / 2.0 : hoverY;
+                var placeAbove = anchorY >= viewportH * 0.52;
+                <div class="tx-popover @(placeAbove ? "above" : "below")" style="@PopoverStyle(placeAbove)" role="tooltip">
+                    <div class="tx-pop-body">
+                        <SpanInspector Span="h" ServiceColor="@ServiceColor(h)" />
+                    </div>
                 </div>
-            </div>
+            }
         }
-        @if (pin != null)
-        {
-            <div @key="pin" id="span-details" class="tx-pinned" role="region" aria-label="Span details" @onkeydown='e => { if (e.Key == "Escape") pin = null; }'>
-                <SpanInspector Span="selected" ServiceColor="@ServiceColor(selected)" Pinned="true" TraceId="@trace.TraceId"
-                               Spans="trace.Spans" Close="() => pin = null"
-                               Copy="() => CopySpanAsync(selected)" Copied="@(copiedSpanId == selected.SpanId)"
-                               Focus="@(selected.SpanId == Branch ? default : EventCallback.Factory.Create(this, () => FocusBranch(selected.SpanId)))">
-                    <SpanBenchmarks Trace="trace" Span="selected" Bee="bee" Branch="@Branch" Previous="comparison" Jump="JumpToExample" />
-                </SpanInspector>
-            </div>
-        }
-    }
+    </div>
 </section>
 
 @code {
@@ -157,10 +230,16 @@
     [SupplyParameterFromQuery(Name = "traceId")] public string? TraceId { get; set; }
     private string? run, message;
     private int bee, minDepth;
-    private bool busy, indexReady;
+    private enum TraceKindFilter { All, Failed, Slow }
+    private bool busy, indexReady, railCollapsed;
+    private TraceKindFilter kindFilter;
     private string filter = "";
+    private static bool HasFailed(TraceFetchDto item) => item.SelectedFor.Any(r => ReasonSpeed(r) == SpanSpeed.Failed);
+    private static bool HasSlow(TraceFetchDto item) => item.SelectedFor.Any(r => ReasonSpeed(r) == SpanSpeed.Slow);
     private bool Matches(TraceFetchDto item)
     {
+        if (kindFilter == TraceKindFilter.Failed && !HasFailed(item)) return false;
+        if (kindFilter == TraceKindFilter.Slow && !HasSlow(item)) return false;
         var q = filter.Trim();
         return q.Length == 0 || $"B{item.Sequence + 1}".Contains(q, StringComparison.OrdinalIgnoreCase)
             || item.TraceId.Contains(q, StringComparison.OrdinalIgnoreCase)
@@ -256,11 +335,11 @@
     }
     protected override Task OnParametersSetAsync() => LoadAsync();
 
-    private (string? Run, int Bee, string Filter)? revealed;
+    private (string? Run, int Bee, string Filter, TraceKindFilter Kind)? revealed;
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        if (busy || stored.Count == 0 || revealed == (run, bee, filter)) return;
-        revealed = (run, bee, filter);
+        if (busy || stored.Count == 0 || revealed == (run, bee, filter, kindFilter)) return;
+        revealed = (run, bee, filter, kindFilter);
         try { await JS.InvokeVoidAsync("revealSavedTrace"); }
         catch (JSDisconnectedException) { }
     }
@@ -290,7 +369,7 @@
             var path = $"api/runs/{Uri.EscapeDataString(id)}/traces";
             if (run != id || !indexReady)
             {
-                if (run != id) filter = "";
+                if (run != id) { filter = ""; kindFilter = TraceKindFilter.All; }
                 run = id;
                 stored = [];
                 indexReady = false;

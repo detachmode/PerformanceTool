@@ -5,59 +5,81 @@
     var longest = children.MaxBy(s => s.DurationMs);
     var tags = Span.Attributes;
 }
-<div class="tx-summary">
-<div class="tx-pop-head">
-    <strong style="color:@ServiceColor">@Span.Service</strong>
-    @if (!string.IsNullOrEmpty(Span.Kind)) { <span>@Span.Kind</span> }
-    @if (Span.HttpStatus is { } status) { <span class="@(status >= 400 ? "tx-failed" : "")">HTTP @status</span> }
-    @if (speed is SpanSpeed.Slow or SpanSpeed.Failed) { <b style="color:@TraceTree.SpeedColor(Span)">@speed</b> }
-</div>
-<div class="tx-pop-name"><strong>@TracePercentiles.Operation(Span)</strong><b>@Ms(Span.DurationMs)</b></div>
-@if (Span.IsError && (Tag("exception.message") ?? Span.StatusMessage) is { Length: > 0 } error)
-{
-    <div class="tx-pop-err">@error</div>
-}
-<div class="tx-timing">
-    @if (longest != null)
-    {
-        <div>@(children.Count > 1 ? "Longest child" : "Child span") · @longest.Service · @TracePercentiles.Operation(longest) took <b>@Ms(longest.DurationMs)</b></div>
-    }
-    <div>Started <b>@Ms(Span.StartOffsetMs)</b> into the trace
-        @if (Span.SelfMs < Span.DurationMs)
-        {<span> · <b>@Ms(Span.SelfMs)</b> outside child spans</span>}</div>
-</div>
-</div>
 @if (Pinned)
 {
     <button type="button" class="icon-btn tx-close" aria-label="Close span details" @onclick="Close">×</button>
-    @ChildContent
-    <div class="tx-pop-actions">
-        <button type="button" @onclick="Copy">@(Copied ? "Copied" : "Copy span")</button>
-        @if (Focus.HasDelegate)
+    <div class="tx-col-main">
+        <div class="tx-summary">
+            <div class="tx-pop-head">
+                <strong style="color:@ServiceColor">@Span.Service</strong>
+                @if (!string.IsNullOrEmpty(Span.Kind)) { <span>@Span.Kind</span> }
+                @if (Span.HttpStatus is { } status) { <span class="@(status >= 400 ? "tx-failed" : "")">HTTP @status</span> }
+                @if (speed is SpanSpeed.Slow or SpanSpeed.Failed) { <b style="color:@TraceTree.SpeedColor(Span)">@speed</b> }
+            </div>
+            <div class="tx-pop-name"><strong>@TracePercentiles.Operation(Span)</strong><b>@Ms(Span.DurationMs)</b></div>
+            @if (Span.IsError && (Tag("exception.message") ?? Span.StatusMessage) is { Length: > 0 } error)
+            {
+                <div class="tx-pop-err">@error</div>
+            }
+            <div class="tx-timing">
+                @if (longest != null)
+                {
+                    <div>@(children.Count > 1 ? "Longest child" : "Child span") · @longest.Service · @TracePercentiles.Operation(longest) took <b>@Ms(longest.DurationMs)</b></div>
+                }
+                <div>Started <b>@Ms(Span.StartOffsetMs)</b> into the trace
+                    @if (Span.SelfMs < Span.DurationMs)
+                    {<span> · <b>@Ms(Span.SelfMs)</b> outside child spans</span>}</div>
+            </div>
+        </div>
+        <div class="tx-pop-actions">
+            <button type="button" @onclick="Copy">@(Copied ? "Copied" : "Copy span")</button>
+            @if (Focus.HasDelegate)
+            {
+                <button type="button" @onclick="Focus">Focus branch</button>
+            }
+        </div>
+        @if (tags is { Count: > 0 })
         {
-            <button type="button" @onclick="Focus">Focus branch</button>
+            <section class="tx-attributes" aria-label="Span attributes">
+                <h3>Attributes (@tags.Count)</h3>
+                <dl class="tx-pop-attrs">
+                    @foreach (var (key, value) in tags.OrderBy(pair => pair.Key))
+                    {
+                        <dt>@key</dt><dd>@value</dd>
+                    }
+                </dl>
+            </section>
         }
     </div>
-    @if (tags is { Count: > 0 })
-    {
-        <section class="tx-attributes" aria-label="Span attributes">
-            <h3>Attributes (@tags.Count)</h3>
-            <dl class="tx-pop-attrs">
-                @foreach (var (key, value) in tags.OrderBy(pair => pair.Key))
-                {
-                    <dt>@key</dt><dd>@value</dd>
-                }
-            </dl>
-        </section>
-    }
-    <div class="tx-ids">
-        <h3>Trace and span IDs</h3>
-        <div class="tx-id">Trace <code>@TraceId</code><CopyButton Title="Copy trace ID" GetText="() => TraceId" /></div>
-        <div class="tx-id">Span <code>@Span.SpanId</code><CopyButton Title="Copy span ID" GetText="() => Span.SpanId" /></div>
+    <div class="tx-col-side">
+        @ChildContent
+        <div class="tx-ids">
+            <h3>Trace and span IDs</h3>
+            <div class="tx-id">Trace <code>@TraceId</code><CopyButton Title="Copy trace ID" GetText="() => TraceId" /></div>
+            <div class="tx-id">Span <code>@Span.SpanId</code><CopyButton Title="Copy span ID" GetText="() => Span.SpanId" /></div>
+        </div>
     </div>
 }
 else
 {
+    <div class="tx-summary">
+        <div class="tx-pop-head">
+            <strong style="color:@ServiceColor">@Span.Service</strong>
+            @if (!string.IsNullOrEmpty(Span.Kind)) { <span>@Span.Kind</span> }
+            @if (Span.HttpStatus is { } status) { <span class="@(status >= 400 ? "tx-failed" : "")">HTTP @status</span> }
+            @if (speed is SpanSpeed.Slow or SpanSpeed.Failed) { <b style="color:@TraceTree.SpeedColor(Span)">@speed</b> }
+        </div>
+        <div class="tx-pop-name"><strong>@TracePercentiles.Operation(Span)</strong><b>@Ms(Span.DurationMs)</b></div>
+        @if (Span.IsError && (Tag("exception.message") ?? Span.StatusMessage) is { Length: > 0 } error)
+        {
+            <div class="tx-pop-err">@error</div>
+        }
+        <div class="tx-timing">
+            <div>Started <b>@Ms(Span.StartOffsetMs)</b> into the trace
+                @if (Span.SelfMs < Span.DurationMs)
+                {<span> · <b>@Ms(Span.SelfMs)</b> outside child spans</span>}</div>
+        </div>
+    </div>
     <span class="muted">Click for details</span>
 }
 

@@ -33,9 +33,13 @@ the focused branch while the comparison itself lives in the current inspector.
 
 ## Inspector layout
 This supersedes the pinned popover in 0098 and the waterfall folding controls.
-Opening details used to change the time scale and cover saved rows. The
-waterfall keeps its width and scrolls independently. The selected span sits
-below it, with timing and comparison side by side on wide screens. The
-longest direct child gives context for the duration. Child spans may overlap,
+The traces page uses the full viewport width and height like `/calls` and `/logs`:
+a collapsible full-height left rail holds the run picker, status chips (All, Failed,
+Slow) and saved trace list, while the right pane hosts the trace toolbar, waterfall
+and span details. Opening details used to change the time scale and cover saved rows.
+The waterfall keeps its width and scrolls independently, expanding to full height
+when nothing is pinned and splitting cleanly above the selected span when pinned,
+with summary/attributes on the left and comparison/IDs on the right on wide screens.
+The longest direct child gives context for the duration. Child spans may overlap,
 so self time comes from the trace engine. Attributes and IDs are always inline.
 Focus branch and Back provide explicit navigation through large trees.
