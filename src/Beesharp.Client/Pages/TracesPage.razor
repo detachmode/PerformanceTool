@@ -152,14 +152,14 @@
                          tabindex="0"
                          aria-label="@(childAlertTip == null ? Tip(s) : $"{Tip(s)} · {childAlertTip}")"
                          @onclick="() => SelectSpan(s)"
-                         @onkeydown="e => OnRowKey(e, s)"
+                         @onkeyup="e => OnRowKey(e, s)"
                          @onmouseenter="e => OnHover(s, e)"
                          @onmousemove="e => OnHoverMove(s, e)"
                          @onmouseleave="() => OnLeave(s)">
                         <div class="tx-name" style="--depth:@Math.Min(8, s.Depth - minDepth)">
                             @if (hasChildren)
                             {
-                                <button type="button" class="tx-caret @(isCollapsed ? "collapsed" : "")" aria-expanded="@Aria.Bool(!isCollapsed)" aria-label="@(isCollapsed ? "Expand span" : "Collapse span")" @onclick="() => ToggleOne(s.SpanId)" @onclick:stopPropagation="true">
+                                <button @onkeyup:stopPropagation type="button" class="tx-caret @(isCollapsed ? "collapsed" : "")" aria-expanded="@Aria.Bool(!isCollapsed)" aria-label="@(isCollapsed ? "Expand span" : "Collapse span")" @onclick="() => ToggleOne(s.SpanId)" @onclick:stopPropagation="true">
                                     <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                                         @if (isCollapsed)
                                         {
@@ -181,7 +181,7 @@
                             {
                                 <span class="tx-hidden-count mono @childAlertCss" title="@(childAlertTip is not null ? $"{hiddenCount} hidden · {childAlertTip}" : $"{hiddenCount} hidden child {(hiddenCount == 1 ? "span" : "spans")}")">+@hiddenCount</span>
                             }
-                            <span class="tx-row-actions">
+                            <span class="tx-row-actions" @onkeyup:stopPropagation>
                                 @if (hasChildren)
                                 {
                                     <button type="button" class="tx-sub-toggle" title="@(subtreeCollapsed ? "Expand all children" : "Collapse all children")" @onclick="() => ToggleSubtree(s.SpanId)" @onclick:stopPropagation="true">@(subtreeCollapsed ? "Expand all" : "Collapse all")</button>
@@ -220,43 +220,20 @@
             </div>
         @if (hovered is { } h)
         {
-            var attrCount = h.Attributes?.Count ?? 0;
             var anchorY = popHasBar ? (popBarTop + popBarBottom) / 2.0 : hoverY;
             var placeAbove = anchorY >= viewportH * 0.52;
             <div class="tx-popover @(placeAbove ? "above" : "below")" style="@PopoverStyle(placeAbove)" role="tooltip">
                 <div class="tx-pop-body">
-                    <div class="tx-pop-head">
-                        <span class="tx-pop-svc" style="color:@ServiceColor(h)">@h.Service</span>
-                        @if (!string.IsNullOrEmpty(h.Kind)) { <span class="tx-pop-chip">@h.Kind</span> }
-                        @if (h.HttpStatus is { } status) { <span class="tx-pop-chip @(status >= 400 || h.IsError ? "bad" : "")">HTTP @status</span> }
-                    </div>
-                    <div class="tx-pop-name">@h.Name</div>
-                    @if (h.IsError)
-                    {
-                        <div class="tx-pop-err">Error@(string.IsNullOrWhiteSpace(h.StatusMessage) ? "" : $": {h.StatusMessage}")</div>
-                    }
-                    <div class="tx-pop-stats mono">
-                        <div><small>Start</small><b>+@Ms(h.StartOffsetMs)</b></div>
-                        <div><small>Duration</small><b>@Ms(h.DurationMs)</b></div>
-                        <div><small>Self</small><b>@Ms(h.SelfMs)</b></div>
-                        <div><small>Share</small><b>@($"{h.Share * 100:0.#}%")</b></div>
-                    </div>
-                    <div class="tx-pop-id mono"><span>Span</span><code>@h.SpanId</code></div>
-                    @if (attrCount > 0)
-                    {
-                        <dl class="tx-pop-attrs mono">
-                            @foreach (var kv in h.Attributes!.Take(10))
-                            {
-                                <dt>@kv.Key</dt>
-                                <dd>@kv.Value</dd>
-                            }
-                        </dl>
-                        @if (attrCount > 10)
-                        {
-                            <div class="tx-pop-more muted">+@(attrCount - 10) more attributes</div>
-                        }
-                    }
+                    <SpanInspector Span="h" ServiceColor="@ServiceColor(h)" />
                 </div>
+            </div>
+        }
+        @if (pin != null)
+        {
+            <div @key="pin" id="span-details" class="tx-pinned" popover="auto" role="dialog" aria-label="Span details">
+                <SpanInspector Span="selected" ServiceColor="@ServiceColor(selected)" Pinned="true" TraceId="@trace.TraceId" ReferenceKind="@trace.ReferenceKind"
+                               Copy="() => CopySpanAsync(selected)" Copied="@(copiedSpanId == selected.SpanId)"
+                               Focus="@(selected.SpanId == Branch ? default : EventCallback.Factory.Create(this, () => FocusBranch(selected.SpanId)))" />
             </div>
         }
     }
@@ -386,6 +363,7 @@
         var ct = loading.Token;
         busy = true;
         message = null;
+        pin = null;
         selected = null;
         ClearHover();
         var prevRun = run;
@@ -479,13 +457,15 @@
     private void ToggleSubtree(string spanId) => tree.ToggleSubtree(spanId, collapsed);
     private void CollapseAll() => tree.CollapseAll(collapsed);
     private void ExpandAll() => TraceTree.ExpandAll(collapsed);
+    private object? pin;
     private void OnRowKey(KeyboardEventArgs e, TraceSpanViewDto s)
     {
-        if (e.Key is "Enter" or " ") { selected = s; ClearHover(); }
+        if (e.Key is "Enter" or " ") SelectSpan(s);
     }
     private void SelectSpan(TraceSpanViewDto s)
     {
         selected = s;
+        pin = new object();
         ClearHover();
     }
     private void OnHover(TraceSpanViewDto s, MouseEventArgs e)

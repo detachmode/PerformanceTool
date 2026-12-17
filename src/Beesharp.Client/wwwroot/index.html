@@ -20,6 +20,7 @@
             const q = matchMedia('(max-width: 760px), (pointer: coarse) and (max-height: 500px)');
             const apply = () => document.documentElement.classList.toggle('phone', q.matches);
             apply();
+            window.showSpanDetails = () => document.getElementById('span-details')?.showPopover();
             window.beesharpPhone = {
                 is: () => q.matches,
                 listen: ref => q.addEventListener('change', e => { apply(); ref.invokeMethodAsync('OnChanged', e.matches); }),

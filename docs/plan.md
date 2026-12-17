@@ -8,6 +8,8 @@ Until the user is happy with the UI/UX, we build **UI drafts only, with fake dat
 work). The drafts are now the main pages of the Blazor WebAssembly client (`/`, `/editor`), driven by `FakeRunSource`; they are published to GitHub Pages. Iterate draft → screenshot → user feedback.
 
 ## Agent queue
+- **Done (2026-12-17)** Compact span preview and pinnable trace inspector with timing breakdown, context and copy actions ([0098](brain/0098-span-inspector.md)).
+- **Done (2026-12-17)** The run overview uses the same responsive scenario grid as the plan editor ([0097](brain/0097-scenario-grid.md)).
 - **Done (2026-12-15)** Shared startup and teardown logs, bee logs outside steps and stable level filters ([0096](brain/0096-scenario-logs.md)).
 - **Done (2026-12-15)** Wider plan editor with up to four cards per row, contained parameter scrolling and viewport-safe duration picker ([0095](brain/0095-plan-grid.md)).
 - **Done (2026-12-15)** Stacked parameter groups, description previews and grouped plan card values with optional hiding ([0094](brain/0094-parameter-cards.md)).

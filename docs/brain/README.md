@@ -134,3 +134,5 @@ What follows from it: limits, things to keep in mind, follow-up work.
 | [0094](0094-parameter-cards.md) | Stacked parameter groups, description previews and per-property plan card visibility | Implemented |
 | [0095](0095-plan-grid.md) | Responsive plan cards and independent scrolling in the parameter editor | Implemented |
 | [0096](0096-scenario-logs.md) | Shared scenario logs and bee messages outside steps | Implemented |
+| [0097](0097-scenario-grid.md) | Shared scenario grid for the plan editor and run overview | Accepted |
+| [0098](0098-span-inspector.md) | Trace span preview and pinned details | Implemented |

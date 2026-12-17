@@ -49,11 +49,14 @@ function inspect() {
       if (overlap(items[i].getBoundingClientRect(), items[j].getBoundingClientRect())) problems.push(`${sel}: ${name(items[i])} overlaps ${name(items[j])}`);
     }
   }
-  const grid = document.querySelector('.pe-grid');
+  const grid = document.querySelector('.scenario-grid');
   if (grid && vis(grid)) {
     const columns = getComputedStyle(grid).gridTemplateColumns.split(' ').length;
     if (columns > 4 || (grid.clientWidth >= 1200 && columns !== 4))
-      problems.push(`unexpected plan grid: ${columns} columns at ${grid.clientWidth}px`);
+      problems.push(`unexpected scenario grid: ${columns} columns at ${grid.clientWidth}px`);
+    for (const item of grid.querySelectorAll('.sc-hitem')) {
+      if (item.scrollWidth > item.clientWidth + 1) problems.push(`scenario legend overflows: ${item.textContent.trim()}`);
+    }
     const panel = document.querySelector('.ed-side.open');
     if (vw > 860 && panel && grid.getBoundingClientRect().right > panel.getBoundingClientRect().left + 1)
       problems.push('plan cards run under the settings panel');
@@ -134,13 +137,12 @@ try {
     await page.locator('.run-stop').click();
     await page.locator('.active-run').waitFor({ state: 'detached' });
     await state('scenario', async () => { await page.locator('.sc-card').first().click(); await page.waitForSelector('.scn', { timeout: 5000 }); });
-    if (await page.locator('.expanded-heading a').count()) {
-      await page.locator('.expanded-heading a').click();
-      await page.locator('.expanded-scenario').waitFor({ state: 'detached' });
-    } else {
-      await go('overview');
-      await page.waitForSelector('.run-overview');
-    }
+    const overview = page.locator('.run-context a[href="overview"]');
+    if (await overview.evaluate(link => link.classList.contains('active')))
+      report(size, 'scenario', 'Overview is still highlighted on a scenario');
+    await overview.click();
+    await page.waitForSelector('.run-context a.active[href="overview"]');
+    await page.waitForSelector('.run-overview');
     await state('calls', () => go('calls'));
     if (phone) {
       await page.waitForSelector('.run-identity time');

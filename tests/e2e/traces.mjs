@@ -13,11 +13,28 @@ try {
         const run = process.env.RUN_ID ?? recent[0].runId;
         await page.goto(base + '/traces?run=' + encodeURIComponent(run) + '&bee=' + (process.env.BEE ?? 1));
         const rows = page.locator('.tx-row.tx-item');
-        await rows.nth(1).click();
+        await rows.nth(1).waitFor();
         const count = await rows.count();
+        const row = rows.nth(1);
+        const details = page.getByRole('dialog', { name: 'Span details' });
+        if (width > 500) {
+            await row.hover();
+            await page.getByRole('tooltip').waitFor();
+            await row.click();
+        } else {
+            await row.tap();
+        }
+        await details.waitFor();
         assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
-        await rows.nth(1).hover();
-        await rows.nth(1).getByRole('button', { name: 'Focus branch' }).click();
+        await details.getByText('Trace and span IDs').click();
+        await details.getByRole('button', { name: 'Copy span ID' }).waitFor();
+        await page.keyboard.press('Escape');
+        await details.waitFor({ state: 'hidden' });
+        await row.press('Enter');
+        await details.getByRole('button', { name: 'Close span details' }).click();
+        await details.waitFor({ state: 'hidden' });
+        await row.click();
+        await details.getByRole('button', { name: 'Focus branch' }).click();
         await page.waitForURL(/branch=/);
         assert((await rows.count()) < count);
         await page.getByRole('button', { name: '← Back' }).click();
