@@ -20,7 +20,20 @@
             const q = matchMedia('(max-width: 760px), (pointer: coarse) and (max-height: 500px)');
             const apply = () => document.documentElement.classList.toggle('phone', q.matches);
             apply();
-            window.showSpanDetails = () => document.getElementById('span-details')?.showPopover();
+            window.showSpanDetails = () => {
+                const panel = document.getElementById('span-details');
+                panel?.querySelector('.tx-close')?.focus({ preventScroll: true });
+                panel?.querySelector('.tx-pop-actions')?.scrollIntoView({ block: 'nearest' });
+            };
+            window.revealSearchHit = id => document.getElementById(id)?.scrollIntoView({block:'nearest'});
+            window.revealSavedTrace = () => {
+                const list = document.querySelector('.tx-results');
+                const row = list?.querySelector('[aria-pressed=true]');
+                if (!row) return;
+                const offset = row.getBoundingClientRect().top - list.getBoundingClientRect().top;
+                if (offset < 0 || offset + row.offsetHeight > list.clientHeight)
+                    list.scrollTop += offset - (list.clientHeight - row.offsetHeight) / 2;
+            };
             window.beesharpPhone = {
                 is: () => q.matches,
                 listen: ref => q.addEventListener('change', e => { apply(); ref.invokeMethodAsync('OnChanged', e.matches); }),

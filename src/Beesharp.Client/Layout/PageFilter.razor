@@ -1,0 +1,21 @@
+@implements IDisposable
+@inject WorkspaceFilter Filter
+
+@code {
+    [Parameter, EditorRequired] public string Label { get; set; } = "";
+    [Parameter, EditorRequired] public string Value { get; set; } = "";
+    [Parameter, EditorRequired] public EventCallback<string> ValueChanged { get; set; }
+    private string? previous;
+
+    protected override void OnParametersSet()
+    {
+        if (previous == Value && Filter.Page == this) return;
+        previous = Value;
+        Filter.Set(this);
+    }
+
+    public void Dispose()
+    {
+        if (Filter.Page == this) Filter.Set(null);
+    }
+}

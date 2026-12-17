@@ -217,6 +217,19 @@ public static class TraceAnalytics
         return int.TryParse(digits, NumberStyles.Integer, CultureInfo.InvariantCulture, out var n) && n >= 1 ? new TraceKey(n - 1, null) : null;
     }
 
+    /// <summary>Workspace search accepts a bee number, a trace ID or a hexadecimal prefix. Use trace: for numeric prefixes.</summary>
+    public static TraceKey? ParseSearchKey(string raw)
+    {
+        var text = raw.Trim();
+        if (text.StartsWith("trace:", StringComparison.OrdinalIgnoreCase)) text = text[6..].Trim();
+        else
+        {
+            if (text.StartsWith("bee ", StringComparison.OrdinalIgnoreCase)) text = text[4..].TrimStart();
+            if (ParseKey(text.TrimStart('#')) is { } key) return key;
+        }
+        return text.Length is >= 6 and <= 32 && text.All(Uri.IsHexDigit) ? new(null, text.ToLowerInvariant()) : null;
+    }
+
     /// <summary>One call of a bee, as <c>runs trace --call</c> needs it.</summary>
     /// <param name="Number">1-based position of the call within the bee.</param>
     /// <param name="SpanId">The call's span ID.</param>

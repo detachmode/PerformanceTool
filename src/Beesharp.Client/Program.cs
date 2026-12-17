@@ -52,6 +52,7 @@ builder.Services.AddSingleton(sp => new Lazy<FakeRunSource>(() => new FakeRunSou
 builder.Services.AddSingleton<FakeEnvironmentSource>();
 builder.Services.AddSingleton<ApiEnvironmentSource>();
 builder.Services.AddSingleton<ApiRunSource>();
+builder.Services.AddSingleton<WorkspaceFilter>();
 
 builder.Services.AddSingleton<IRunSource>(sp => new SwitchableRunSource(
     sp.GetRequiredService<DataModeState>(),

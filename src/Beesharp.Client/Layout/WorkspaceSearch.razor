@@ -1,0 +1,261 @@
+@implements IDisposable
+@inject HttpClient Http
+@inject ApiRunSource Api
+@inject DataModeState Mode
+@inject IRunSource Sim
+@inject WorkspaceFilter Filter
+@inject NavigationManager Nav
+@inject PhoneState Phone
+@inject IJSRuntime JS
+@inject Beesharp.Client.Assistant.AssistantState Assistant
+
+<div class="workspace-search @(open ? "open" : "")" @onkeydown="KeyDown" @onkeydown:stopPropagation>
+    <button class="icon-btn search-toggle @(Applied.Length > 0 ? "filtered" : "")" type="button" aria-label="Search workspace"
+            aria-expanded="@Aria.Bool(open)" @onclick="Show">@Magnifier</button>
+    @if (open)
+    {
+        <div class="dd-backdrop" @onclick="Close"></div>
+    }
+    <form class="search-field" role="search" @onsubmit="Submit" @onsubmit:preventDefault>
+        @Magnifier
+        <input type="text" role="combobox" aria-label="Search workspace" aria-expanded="@Aria.Bool(open)"
+               aria-controls="workspace-results" aria-autocomplete="list" aria-activedescendant="@(open && items.Count > 0 ? $"hit-{active}" : null)"
+               @ref="input" placeholder="@Placeholder" autocomplete="off" spellcheck="false"
+               value="@(open ? text : Applied)" @onfocus="Show" @onclick="Show" @oninput="Input" />
+        @if (Applied.Length > 0 || (open && text.Length > 0))
+        {
+            <button type="button" aria-label="Clear search" @onclick="Clear">×</button>
+        }
+        @if (open)
+        {
+            <div class="dd-menu workspace-results" id="workspace-results" role="listbox" aria-label="Search results">
+                @if (pending) { <div class="dd-none" role="status">Searching…</div> }
+                @if (error != null) { <div class="dd-none" role="status">@error</div> }
+                @if (!pending && error == null && items.Count == 0)
+                {
+                    <div class="dd-none" role="status">@(text.Trim().Length == 0 ? "Find a bee (B42), trace ID, run or page" : "No matches")</div>
+                }
+                @for (int i = 0; i < items.Count; i++)
+                {
+                    var item = items[i];
+                    <button type="button" role="option" id="hit-@i" aria-selected="@Aria.Bool(active == i)"
+                            class="dd-item @(active == i ? "on" : "")" @onclick="() => Choose(item)">
+                        <span class="dd-text">@item.Title</span><small>@item.Detail</small>
+                    </button>
+                }
+            </div>
+        }
+    </form>
+</div>
+
+@code {
+    private RenderFragment Magnifier => @<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>;
+    private sealed record Result(string Title, string Detail, string? Url, string? LoadRun = null);
+    private static readonly (string Name, string Path)[] Pages =
+    [
+        ("Runs", ""), ("Traces", "traces"), ("Compare", "compare"), ("Plans", "plans"),
+        ("Scripts", "editor"), ("Environments", "environments"), ("Settings", "settings"),
+        ("Experimental", "experimental")
+    ];
+    private readonly List<Result> items = [];
+    private ElementReference input;
+    private string text = "";
+    private string? error;
+    private int active;
+    private bool open, focus, pending, choosing;
+    private CancellationTokenSource? search;
+    private Task request = Task.CompletedTask;
+    private string Applied => Filter.Page?.Value ?? "";
+    private string Placeholder => Filter.Page?.Label switch
+    {
+        "saved traces" => "Search bees, trace IDs, reasons…",
+        null or "runs" => "Search bees, traces, runs…",
+        var label => $"Search {label}, bees, traces…"
+    };
+
+    protected override void OnInitialized()
+    {
+        Filter.Changed += Refresh;
+        Nav.LocationChanged += Navigated;
+    }
+
+    private void Refresh() => _ = InvokeAsync(StateHasChanged);
+    private void Navigated(object? sender, LocationChangedEventArgs e) { Close(); Refresh(); }
+
+    private void Show()
+    {
+        if (open) return;
+        open = focus = true;
+        Start(Applied);
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!focus) return;
+        focus = false;
+        try { await input.FocusAsync(); } catch (JSDisconnectedException) { }
+    }
+
+    private void Close()
+    {
+        open = focus = false;
+        search?.Cancel();
+        items.Clear();
+        text = "";
+    }
+
+    private async Task Clear()
+    {
+        Close();
+        if (Filter.Page is { } page) await page.ValueChanged.InvokeAsync("");
+    }
+
+    private void Input(ChangeEventArgs e)
+    {
+        open = true;
+        Start(e.Value?.ToString() ?? "");
+    }
+
+    private void Start(string value)
+    {
+        text = value;
+        active = 0;
+        error = null;
+        items.Clear();
+        search?.Cancel();
+        search?.Dispose();
+        search = new();
+        request = Find(value.Trim(), search.Token);
+    }
+
+    private async Task Find(string q, CancellationToken ct)
+    {
+        pending = q.Length > 0;
+        if (!pending) return;
+        try
+        {
+            await Task.Delay(180, ct);
+            var key = TraceAnalytics.ParseSearchKey(q);
+            if (key != null)
+            {
+                var hits = Mode.IsFakeMode ? new List<BeeSearchHit>() :
+                    await Http.GetFromJsonAsync<List<BeeSearchHit>>($"api/runs/search?q={Uri.EscapeDataString(q)}", ct) ?? [];
+                ct.ThrowIfCancellationRequested();
+                var current = Sim.Current;
+                if (key.Sequence is int seq && (Mode.IsFakeMode || Sim.IsRunning) && !hits.Any(h => h.RunId == Api.CurrentRunId))
+                {
+                    for (int i = 0; i < current.Count; i++)
+                    {
+                        if (!current.Store.Bees(i).Any(b => b.Sequence == seq) &&
+                            !(current.BeesInFlight is { } live && i < live.Length && live[i].Any(b => b.Sequence == seq))) continue;
+                        hits.Insert(0, new(Api.CurrentRunId, current.StartedUtc ?? default, current.DisplayTitle, seq, i, null, false));
+                        break;
+                    }
+                }
+                foreach (var hit in hits)
+                {
+                    var bee = hit.Sequence + 1;
+                    var date = hit.StartedUtc == default ? "" : hit.StartedUtc.ToLocalTime().ToString("dd MMM HH:mm:ss");
+                    var label = hit.PlanName ?? hit.RunId;
+                    var path = ScenarioLink.Href(hit.Entry, new ScenarioFilter(Bee: hit.Sequence));
+                    if (Phone.IsPhone) path += "&sheet=1&tab=bees";
+                    var beeResult = new Result($"B{bee} · {label}", date, path, Mode.IsFakeMode ? null : hit.RunId);
+                    var traceResult = new Result($"{(hit.SavedTrace ? "Saved trace" : "Look up trace")} B{bee} · {hit.TraceId}", date,
+                        $"traces?run={Uri.EscapeDataString(hit.RunId)}&traceId={Uri.EscapeDataString(hit.TraceId ?? "")}");
+                    if (key.TraceId != null && hit.TraceId != null) items.Add(traceResult);
+                    items.Add(beeResult);
+                    if (key.TraceId == null && hit.TraceId != null)
+                        items.Add(traceResult);
+                }
+            }
+            if (Filter.Page is { } page)
+                items.Insert(key == null ? 0 : Math.Min(items.Count, 2), new($"Filter {page.Label} by “{q}”", "This page", null));
+            if (key == null)
+            {
+                foreach (var (name, path) in Pages.Where(p => p.Name.Contains(q, StringComparison.OrdinalIgnoreCase)))
+                    items.Add(new(name, "Page", path));
+                if (!Sim.Current.IsIdlePlan)
+                {
+                    foreach (var path in new[] { "Overview", "Calls", "Logs", "Environment" })
+                        if (path.Contains(q, StringComparison.OrdinalIgnoreCase))
+                            items.Add(new(path, "Current run", path.ToLowerInvariant()));
+                    for (int i = 0; i < Sim.Current.Labels.Count; i++)
+                        if (Sim.Current.Labels[i].Contains(q, StringComparison.OrdinalIgnoreCase))
+                            items.Add(new(Sim.Current.Labels[i], "Scenario", ScenarioLink.Href(i)));
+                }
+                if (!Mode.IsFakeMode && q.Length >= 2)
+                {
+                    var runs = await Api.ListRunsAsync(500, ct);
+                    ct.ThrowIfCancellationRequested();
+                    foreach (var run in runs.Where(r => (r.PlanName ?? "").Contains(q, StringComparison.OrdinalIgnoreCase) ||
+                        r.RunId.Contains(q, StringComparison.OrdinalIgnoreCase)).OrderByDescending(r => r.StartedUtc).Take(20))
+                        items.Add(new(run.PlanName ?? run.RunId, run.StartedUtc.ToLocalTime().ToString("dd MMM HH:mm:ss"), "overview", run.RunId));
+                }
+            }
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
+        catch (Exception ex) when (ex is HttpRequestException or System.Text.Json.JsonException or TaskCanceledException)
+        {
+            if (!ct.IsCancellationRequested) error = "Search unavailable. Try again.";
+        }
+        finally
+        {
+            if (!ct.IsCancellationRequested) { pending = false; await InvokeAsync(StateHasChanged); }
+        }
+    }
+
+    private async Task Submit()
+    {
+        var task = request;
+        await task;
+        if (open && task == request && items.Count > 0) await Choose(items[active]);
+    }
+
+    private async Task KeyDown(KeyboardEventArgs e)
+    {
+        if (e.Key is "Escape" or "Tab") Close();
+        else if (items.Count > 0 && e.Key is "ArrowDown" or "ArrowUp")
+        {
+            active = (active + (e.Key == "ArrowDown" ? 1 : -1) + items.Count) % items.Count;
+            try { await JS.InvokeVoidAsync("revealSearchHit", $"hit-{active}"); }
+            catch (JSDisconnectedException) { }
+        }
+    }
+
+    private async Task Choose(Result item)
+    {
+        if (choosing) return;
+        choosing = true;
+        try
+        {
+            if (item.Url == null && Filter.Page is { } page)
+            {
+                var value = text.Trim();
+                Close();
+                await page.ValueChanged.InvokeAsync(value);
+                return;
+            }
+            if (item.LoadRun is { } id && Api.CurrentRunId != id)
+            {
+                if (Api.LiveRunId == id) Api.ReturnToLive();
+                else
+                {
+                    await Api.LoadStoredRunAsync(id);
+                    if (Api.CurrentRunId != id) { error = "This run could not be opened."; return; }
+                }
+            }
+            Close();
+            await Assistant.CloseIfMobileAsync();
+            Nav.NavigateTo(item.Url!);
+        }
+        finally { choosing = false; }
+    }
+
+    public void Dispose()
+    {
+        Filter.Changed -= Refresh;
+        Nav.LocationChanged -= Navigated;
+        search?.Cancel();
+        search?.Dispose();
+    }
+}

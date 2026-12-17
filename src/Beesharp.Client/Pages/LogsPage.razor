@@ -138,15 +138,7 @@
             <button type="button" class="btn ghost small lg-filter-btn" aria-expanded="@Aria.Bool(filtersOpen)" aria-controls="lg-filters" @onclick="() => filtersOpen = !filtersOpen">
                 Filter@(chips.Count > 0 ? $" · {chips.Count}" : "")
             </button>
-            <div class="lg-search">
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
-                <input type="text" @ref="searchEl" value="@searchText" placeholder="Search text, a bee (B199), a status (503)…" aria-label="Search the logs" autocomplete="off" spellcheck="false"
-                       @oninput="OnSearchInput" @onkeydown="OnSearchKey" @onkeydown:stopPropagation />
-                @if (searchText.Length > 0)
-                {
-                    <button type="button" class="lg-search-x" aria-label="Clear the search" title="Clear the search" @onclick="ClearSearch">✕</button>
-                }
-            </div>
+            <PageFilter Label="logs" Value="@filter.Search" ValueChanged="q => Apply(filter.WithSearch(q))" />
             @if (!Phone.IsPhone)
             {
             <button type="button" class="btn ghost small lg-timemode" aria-pressed="@Aria.Bool(timeMode == LogTimeMode.Clock)" @onclick="ToggleTimeModeAsync"
@@ -247,7 +239,6 @@
     /// <summary>The bee in the side panel, from the address (brain 0069).</summary>
     private LogPanel panel = LogPanel.None;
     private bool panelPushed;   // this visit pushed the panel's history entry, so closing it goes back instead of leaving a stale "open=" behind
-    private string searchText = "";
     private string scenarioFilter = "";
     private bool wrap = true, atEnd = true, filtersOpen, scrollEnd = true, loading, initialized, disposed;
     private string? loadError;
@@ -255,11 +246,9 @@
     private List<FakeLogEntry> local = [];
     private PagedLogList? paged;
     private VirtualList<FakeLogEntry>? list;
-    private ElementReference searchEl;
     private (int First, int Last) window;
     private int gen;
     private bool pumping;
-    private CancellationTokenSource? searchDebounce;
     private CancellationTokenSource? loopCts;
     private string runKey = "";
     private int lastLocalCount = -1;
@@ -293,7 +282,6 @@
             initialized = true;
             var hasQuery = !fromUrl.IsEmpty;
             filter = hasQuery ? fromUrl : Links.Last;
-            searchText = filter.Search;
             runKey = CurrentRunKey();
             if (!hasQuery && !filter.IsEmpty) Nav.NavigateTo(filter.Href(), replace: true);
             _ = ReloadAsync();
@@ -301,7 +289,6 @@
         else if (!fromUrl.SameAs(filter))
         {
             filter = fromUrl;
-            searchText = filter.Search;
             Links.Last = filter;
             _ = ReloadAsync();
         }
@@ -321,7 +308,6 @@
     {
         if (next.SameAs(filter)) { filter = next; return; }
         filter = next;
-        searchText = next.Search;
         Links.Last = next;
         Nav.NavigateTo(LogPanelLink.Href(next, panel), replace: true);   // the open bee stays
         _ = ReloadAsync();
@@ -386,45 +372,6 @@
         return chips;
     }
 
-    // ---------- the search field ----------
-
-    private void OnSearchInput(ChangeEventArgs e)
-    {
-        searchText = e.Value?.ToString() ?? "";
-        searchDebounce?.Cancel();
-        searchDebounce?.Dispose();
-        searchDebounce = new CancellationTokenSource();
-        _ = ApplySearchLaterAsync(searchDebounce.Token);
-    }
-
-    private async Task ApplySearchLaterAsync(CancellationToken ct)
-    {
-        try
-        {
-            await Task.Delay(250, ct);
-            await InvokeAsync(() => { Apply(filter.WithSearch(searchText)); StateHasChanged(); });
-        }
-        catch (OperationCanceledException) { }
-        catch (ObjectDisposedException) { }
-    }
-
-    private void OnSearchKey(KeyboardEventArgs e)
-    {
-        if (e.Key == "Enter")
-        {
-            searchDebounce?.Cancel();
-            Apply(filter.WithSearch(searchText));
-        }
-        else if (e.Key == "Escape" && searchText.Length > 0) ClearSearch();
-        else if (e.Key == "Escape" && panel.IsOpen) _ = ClosePanel();
-    }
-
-    private void ClearSearch()
-    {
-        searchDebounce?.Cancel();
-        searchText = "";
-        Apply(filter.WithSearch(""));
-    }
 
     // ---------- data ----------
 
@@ -657,8 +604,6 @@
         Sim.Changed -= OnChanged;
         DataMode.Changed -= OnChanged;
         Phone.Changed -= OnChanged;
-        searchDebounce?.Cancel();
-        searchDebounce?.Dispose();
         loopCts?.Cancel();
         loopCts?.Dispose();
         await Task.CompletedTask;

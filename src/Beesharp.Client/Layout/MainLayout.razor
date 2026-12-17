@@ -21,6 +21,7 @@
             <button type="button" class="icon-btn hamburger" aria-label="Workspace menu" aria-expanded="@Aria.Bool(menuOpen)" @onclick="() => menuOpen = !menuOpen">☰</button>
             <Breadcrumbs RunMenuOpen="modeMenuOpen" ModeCss="@ModeBtnCss()" OnToggleRunMenu="ToggleModeMenuAsync" />
             <ActiveRun />
+            <WorkspaceSearch />
             @if (Asst.Available)
             {
                 <button type="button" class="icon-btn asst-toggle @(Asst.IsOpen ? "on" : "")" @onclick="() => { modeMenuOpen = false; moreOpen = false; Asst.Toggle(); }" aria-label="Assistant" aria-pressed="@Aria.Bool(Asst.IsOpen)" title="Assistant"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20.5l1.5-4.7A8 8 0 1 1 21 12z"/></svg></button>
@@ -31,10 +32,6 @@
         </header>
         <Sheet Open="moreOpen" OnClose="() => moreOpen = false" Label="More">
             <div class="more-sheet">
-                <div class="drawer-sec">
-                    <span class="drawer-lbl">Go to bee</span>
-                    @GoToBeeForm
-                </div>
                 <div class="drawer-sec">
                     <span class="drawer-lbl">Environment</span>
                     <div class="more-scroll">
@@ -69,25 +66,8 @@
         <button type="button" class="icon-btn workspace-toggle" aria-label="Workspace menu" aria-expanded="@Aria.Bool(menuOpen)" @onclick="() => menuOpen = !menuOpen">☰</button>
         <Breadcrumbs RunMenuOpen="modeMenuOpen" ModeCss="@ModeBtnCss()" OnToggleRunMenu="ToggleModeMenuAsync" RunMenu="@(Phone.IsCompact ? null : ModeMenu)" />
         <ActiveRun />
+        <WorkspaceSearch />
         <div class="top-desktop">
-            @if (IsRunBreadcrumbActive())
-            {
-                <div class="dd goto-dd">
-                    <button type="button" class="icon-btn top-goto-trigger @(gotoOpen ? "on" : "")"
-                            @onclick="ToggleGoto"
-                            aria-haspopup="dialog" aria-expanded="@Aria.Bool(gotoOpen)"
-                            aria-label="Go to bee" title="Go to bee or trace ID">
-                        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
-                    </button>
-                    @if (gotoOpen)
-                    {
-                        <div class="dd-backdrop" @onclick="CloseGoto" role="presentation"></div>
-                        <div class="top-goto-pop" role="dialog" aria-label="Go to bee" @onkeydown="OnGotoKey">
-                            @GoToBeeForm
-                        </div>
-                    }
-                </div>
-            }
             <BuildStamp />
             @if (Asst.Available)
             {
@@ -260,14 +240,6 @@
 
     private string ModeBtnCss() => DataMode.IsFakeMode ? "fake" : !ApiRun.IsServerReachable ? "offline" : ApiRun.IsViewingHistory ? "history" : "live";
 
-    private bool IsRunBreadcrumbActive()
-    {
-        if (Sim.Current.IsIdlePlan) return false;
-        var address = Nav.ToBaseRelativePath(Nav.Uri);
-        var path = address.Split('?', '#')[0].Trim('/').ToLowerInvariant();
-        return ScenarioLink.IndexOf(address).HasValue || path is "overview" or "calls" or "logs" or "environment";
-    }
-
     private async Task SetModeAsync(bool fake)
     {
         if (DataMode.IsFakeMode != fake) DataMode.Toggle();
@@ -399,176 +371,12 @@
                 }
             }
         }
-        if (focusGoto && gotoOpen)
-        {
-            focusGoto = false;
-            try { await gotoInput.FocusAsync(); }
-            catch { }
-        }
     }
 
     private void CloseMenu() { menuOpen = false; modeMenuOpen = false; }
     private async Task CloseNavAsync() { CloseMenu(); await Asst.CloseIfMobileAsync(); }
     private async Task OpenScriptsFromMenu() { menuOpen = false; moreOpen = false; await Asst.CloseIfMobileAsync(); Nav.NavigateTo("editor"); }
     private void OpenSettingsFromMenu() { moreOpen = false; Nav.NavigateTo("settings"); }
-
-    private string gotoText = "";
-    private string? gotoError;
-    private bool gotoOpen;
-    private bool focusGoto;
-    private ElementReference gotoInput;
-
-    private void ToggleGoto()
-    {
-        modeMenuOpen = false;
-        gotoError = null;
-        gotoOpen = !gotoOpen;
-        if (gotoOpen) focusGoto = true;
-    }
-
-    private void CloseGoto()
-    {
-        gotoOpen = false;
-        gotoError = null;
-    }
-
-    private void OnGotoKey(KeyboardEventArgs e)
-    {
-        if (e.Key == "Escape") CloseGoto();
-    }
-
-    private string? gotoHint;
-    private bool gotoFound, gotoInvalid;
-
-    private string GotoCss() => gotoInvalid ? "err" : gotoFound ? "ok" : "";
-
-    private RenderFragment GoToBeeForm => @<form class="top-goto @GotoCss()" @onsubmit="GoToBeeAsync" @onsubmit:preventDefault>
-        <svg class="top-goto-ico" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
-        <input @ref="gotoInput"
-               type="text"
-               spellcheck="false"
-               class="top-goto-in"
-               value="@gotoText"
-               @oninput="OnGotoInput"
-               placeholder="Bee # or trace ID"
-               aria-label="Go to bee number or trace ID"
-               aria-invalid="@Aria.Bool(gotoInvalid)"
-               title="@(gotoError ?? "Enter a bee number or paste a trace ID for the current run")" />
-        @if (!string.IsNullOrEmpty(gotoHint))
-        {
-            <span class="top-goto-hint @GotoCss()" role="status">@gotoHint</span>
-        }
-        <button type="submit" class="top-goto-btn" disabled="@(!gotoFound)" title="Open bee or trace">Go</button>
-    </form>;
-
-    private void OnGotoInput(ChangeEventArgs e)
-    {
-        gotoText = e.Value?.ToString() ?? "";
-        gotoError = null;
-        gotoHint = null;
-        gotoFound = false;
-        gotoInvalid = false;
-
-        if (string.IsNullOrWhiteSpace(gotoText)) return;
-        if (TraceAnalytics.ParseKey(gotoText)?.TraceId != null)
-        {
-            gotoFound = !DataMode.IsFakeMode && !string.IsNullOrEmpty(ApiRun.CurrentRunId);
-            gotoInvalid = !gotoFound;
-            gotoHint = gotoFound ? "Trace ID" : "No server run";
-            return;
-        }
-
-        var raw = gotoText.AsSpan().Trim();
-        if (raw.StartsWith("bee", StringComparison.OrdinalIgnoreCase)) raw = raw[3..].TrimStart();
-        if (raw.Length > 0 && (raw[0] == '#' || raw[0] == 'B' || raw[0] == 'b')) raw = raw[1..].TrimStart();
-        if (!int.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out var num) || num < 1)
-        {
-            gotoInvalid = true;
-            gotoHint = "Invalid #";
-            return;
-        }
-
-        var s = Sim.Current;
-        if (s.Count == 0)
-        {
-            gotoInvalid = true;
-            gotoHint = "No run";
-            return;
-        }
-
-        if (FindBeeEntry(s, num - 1) is not null)
-        {
-            gotoFound = true;
-            gotoHint = "✓ Found";
-        }
-        else
-        {
-            gotoInvalid = true;
-            gotoHint = "Not found";
-        }
-    }
-
-    private static int? FindBeeEntry(RunSnapshot s, int seq)
-    {
-        for (var entry = 0; entry < s.Count; entry++)
-        {
-            var all = s.Store.Bees(entry);
-            var finishedCount = Math.Min(s.Scenarios[entry].Finished, all.Count);
-            for (var i = 0; i < finishedCount; i++)
-            {
-                if (all[i].Sequence == seq) return entry;
-            }
-            if (s.BeesInFlight is { } rn && entry < rn.Length && rn[entry].Any(r => r.Sequence == seq))
-                return entry;
-        }
-        return null;
-    }
-
-    private async Task GoToBeeAsync()
-    {
-        if (TraceAnalytics.ParseKey(gotoText)?.TraceId is { } id)
-        {
-            if (DataMode.IsFakeMode || string.IsNullOrEmpty(ApiRun.CurrentRunId)) return;
-            await OpenSearchResultAsync($"traces?run={Uri.EscapeDataString(ApiRun.CurrentRunId)}&traceId={id}");
-            return;
-        }
-        var raw = gotoText.AsSpan().Trim();
-        if (raw.IsEmpty) return;
-        if (raw.StartsWith("bee", StringComparison.OrdinalIgnoreCase)) raw = raw[3..].TrimStart();
-        if (raw.Length > 0 && (raw[0] == '#' || raw[0] == 'B' || raw[0] == 'b')) raw = raw[1..].TrimStart();
-        if (!int.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out var num) || num < 1)
-        {
-            gotoInvalid = true;
-            gotoHint = gotoError = "Invalid #";
-            return;
-        }
-
-        var s = Sim.Current;
-        var seq = num - 1;
-        if (FindBeeEntry(s, seq) is not { } targetEntry)
-        {
-            gotoInvalid = true;
-            gotoHint = gotoError = s.Count == 0 ? "No run" : $"B{num} not found";
-            return;
-        }
-
-        await OpenSearchResultAsync(ScenarioLink.Href(targetEntry, new ScenarioFilter(Bee: seq)));
-    }
-
-    private async Task OpenSearchResultAsync(string url)
-    {
-        gotoError = null;
-        gotoHint = null;
-        gotoFound = false;
-        gotoInvalid = false;
-        gotoText = "";
-        gotoOpen = false;
-        menuOpen = false;
-        moreOpen = false;
-        modeMenuOpen = false;
-        await Asst.CloseIfMobileAsync();
-        Nav.NavigateTo(url);
-    }
 
     private void OnChanged()
     {

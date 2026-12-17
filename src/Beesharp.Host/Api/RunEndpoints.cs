@@ -45,6 +45,14 @@ public static class RunEndpoints
     /// </remarks>
     public static IEndpointRouteBuilder MapRunEndpoints(this IEndpointRouteBuilder app)
     {
+        app.MapGet("/api/runs/search", async (string q, IRunStorage storage, CancellationToken ct) =>
+        {
+            var key = TraceAnalytics.ParseSearchKey(q);
+            if (key is null) return Results.BadRequest(new { error = "Enter a bee number or at least six trace ID characters." });
+            await storage.FlushAsync(ct);
+            return Results.Ok(await storage.SearchBeesAsync(key, ct));
+        });
+
         app.MapGet("/api/runs", async (int? limit, IRunStorage storage, PlanWorkspace workspace, CancellationToken ct) =>
         {
             var list = await storage.ListRunsAsync(limit ?? 50, ct);
@@ -225,6 +233,20 @@ public static class RunEndpoints
         });
         app.MapGet("/api/runs/{runId}/traces", async (string runId, IRunStorage storage, CancellationToken ct) =>
             Results.Ok((await storage.GetTraceFetchesAsync(runId, ct)).Where(t => t.Status == TraceFetchStatus.Found && t.SpanCount > 0)));
+
+        app.MapGet("/api/runs/{runId}/traces/{traceId}/spans/{spanId}/percentiles", async (
+            string runId, string traceId, string spanId, IRunStorage storage, CancellationToken ct) =>
+        {
+            var fetches = await storage.GetTraceFetchesAsync(runId, ct);
+            var fetch = fetches.FirstOrDefault(f => f.TraceId == traceId && f.Status == TraceFetchStatus.Found);
+            if (fetch is null) return Results.NotFound();
+            var bee = await storage.GetBeeDetailAsync(runId, fetch.Sequence, ct);
+            var calls = bee?.Calls.Any(c => c.SpanId == spanId) == true
+                ? await storage.GetCallFactsAsync(runId, ct) : [];
+            var spans = await storage.GetTraceSpansAsync(runId, null, ct);
+            return TracePercentiles.Build(traceId, spanId, calls, spans, fetches) is { } result
+                ? Results.Ok(result) : Results.NotFound();
+        });
 
         // Distributed traces fetched into the run (brain 0065). A trace that is not stored is a 200 with found=false and the reason, so the client can print why.
         app.MapGet("/api/runs/{runId}/traces/{key}", async (

@@ -208,6 +208,10 @@ public sealed record StoredRunSummary(
     int StoredTraceCount = 0,
     int SlowBees = 0);
 
+/// <summary>A workspace lookup result. Sequence and scenario entry are zero-based.</summary>
+public sealed record BeeSearchHit(string RunId, DateTimeOffset StartedUtc, string? PlanName,
+    int Sequence, int Entry, string? TraceId, bool SavedTrace);
+
 /// <summary>Full persisted execution details for one bee in <c>GET /api/runs/{runId}/bees/{sequence}</c>.</summary>
 /// <param name="RunId">Identifier of the run containing this bee.</param>
 /// <param name="Sequence">Zero-based global bee execution sequence number.</param>

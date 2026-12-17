@@ -44,6 +44,25 @@ public class TraceIdStorageTests
     }
 
     [Fact]
+    public async Task Bee_and_trace_search_returns_the_newest_run_first()
+    {
+        static async Task CheckAsync(IRunStorage storage)
+        {
+            await SeedAsync(storage, "older");
+            await SeedAsync(storage, "newer");
+            foreach (var q in new[] { "B2", "Bee 2", "#2", "2", TraceB[..8], TraceB })
+            {
+                var hits = await storage.SearchBeesAsync(Beesharp.Contracts.TraceAnalytics.ParseSearchKey(q)!);
+                Assert.Equal(["newer", "older"], hits.Select(h => h.RunId));
+                Assert.All(hits, h => Assert.Equal(1, h.Sequence));
+            }
+        }
+        await CheckAsync(new InMemoryRunStorage());
+        await using var duck = new DuckDbRunStorage(":memory:");
+        await CheckAsync(duck);
+    }
+
+    [Fact]
     public async Task In_memory_storage_keeps_trace_and_span_ids()
     {
         var storage = new InMemoryRunStorage();

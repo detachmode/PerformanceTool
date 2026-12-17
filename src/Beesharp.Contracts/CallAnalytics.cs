@@ -665,7 +665,7 @@ public static class CallAnalytics
             paged);
     }
 
-    private static string CanonicalOf(Dictionary<(string RawEndpoint, string? Host), string> map, in CallFact c)
+    internal static string CanonicalOf(Dictionary<(string RawEndpoint, string? Host), string> map, in CallFact c)
     {
         var host = string.IsNullOrWhiteSpace(c.Host) ? null : c.Host.Trim();
         return map.TryGetValue((c.NormalizedEndpoint, host), out var canonical) ? canonical : c.NormalizedEndpoint;

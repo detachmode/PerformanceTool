@@ -1,89 +1,73 @@
 @inject IJSRuntime JS
 @{
     var speed = TraceTree.ClassifySpeed(Span);
-    var self = Span.DurationMs > 0 ? Math.Clamp(Span.SelfMs / Span.DurationMs, 0, 1) : 0;
+    var children = Pinned ? SpanComparison.Branch(Spans, Span).Where(s => s.Depth == Span.Depth + 1).ToList() : [];
+    var longest = children.MaxBy(s => s.DurationMs);
     var tags = Span.Attributes;
-    var query = Tag("db.query.text", "db.statement");
 }
+<div class="tx-summary">
 <div class="tx-pop-head">
     <strong style="color:@ServiceColor">@Span.Service</strong>
-    @if (!string.IsNullOrEmpty(Span.Kind)) { <span class="tx-pop-chip">@Span.Kind</span> }
-    @if (Span.HttpStatus is { } status) { <span class="tx-pop-chip @(status >= 400 ? "bad" : "")">HTTP @status</span> }
-    @if (Pinned)
-    {
-        <button type="button" class="btn ghost small" aria-label="Close span details" popovertarget="span-details" popovertargetaction="hide" autofocus>✕</button>
-    }
+    @if (!string.IsNullOrEmpty(Span.Kind)) { <span>@Span.Kind</span> }
+    @if (Span.HttpStatus is { } status) { <span class="@(status >= 400 ? "tx-failed" : "")">HTTP @status</span> }
+    @if (speed is SpanSpeed.Slow or SpanSpeed.Failed) { <b style="color:@TraceTree.SpeedColor(Span)">@speed</b> }
 </div>
-<div class="tx-pop-name">@Span.Name</div>
+<div class="tx-pop-name"><strong>@TracePercentiles.Operation(Span)</strong><b>@Ms(Span.DurationMs)</b></div>
 @if (Span.IsError && (Tag("exception.message") ?? Span.StatusMessage) is { Length: > 0 } error)
 {
     <div class="tx-pop-err">@error</div>
 }
-<div class="tx-timing" style="--span-color:@TraceTree.SpeedColor(Span)">
-    <div class="tx-total">
-        <strong>@Ms(Span.DurationMs)</strong>
-        @if (speed != SpanSpeed.Neutral) { <b>@speed</b> }
-        <span>Start +@Ms(Span.StartOffsetMs)</span>
-    </div>
-    <div class="tx-meter" aria-hidden="true"><div style="width:@(FormattableString.Invariant($"{self * 100:0.##}%"))"></div></div>
-    <div class="tx-breakdown">
-        <span>Self <b>@Ms(Span.SelfMs)</b></span>
-        <span>Children <b>@Ms(Math.Max(0, Span.DurationMs - Span.SelfMs))</b></span>
-    </div>
+<div class="tx-timing">
+    @if (longest != null)
+    {
+        <div>@(children.Count > 1 ? "Longest child" : "Child span") · @longest.Service · @TracePercentiles.Operation(longest) took <b>@Ms(longest.DurationMs)</b></div>
+    }
+    <div>Started <b>@Ms(Span.StartOffsetMs)</b> into the trace
+        @if (Span.SelfMs < Span.DurationMs)
+        {<span> · <b>@Ms(Span.SelfMs)</b> outside child spans</span>}</div>
+</div>
 </div>
 @if (Pinned)
 {
-    <div class="tx-scroll">
-        <dl class="tx-pop-attrs">
-            @foreach (var (label, value) in Context())
-            {
-                <dt>@label</dt><dd>@value</dd>
-            }
-        </dl>
-        @if (query != null)
-        {
-            <pre>@query</pre>
-        }
-        @if (Tag("exception.stacktrace") is { } stack)
-        {
-            <details><summary>Stack trace</summary><pre>@stack</pre></details>
-        }
-        @if (tags is { Count: > 0 })
-        {
-            <details>
-                <summary>Attributes (@tags.Count)</summary>
-                <dl class="tx-pop-attrs">
-                    @foreach (var (key, value) in tags.OrderBy(pair => pair.Key))
-                    {
-                        <dt>@key</dt><dd>@value</dd>
-                    }
-                </dl>
-            </details>
-        }
-        <details>
-            <summary>Trace and span IDs</summary>
-            <div class="tx-id">Trace <code>@TraceId</code><CopyButton Title="Copy trace ID" GetText="() => TraceId" /></div>
-            <div class="tx-id">Span <code>@Span.SpanId</code><CopyButton Title="Copy span ID" GetText="() => Span.SpanId" /></div>
-        </details>
-    </div>
+    <button type="button" class="icon-btn tx-close" aria-label="Close span details" @onclick="Close">×</button>
+    @ChildContent
     <div class="tx-pop-actions">
-        <button type="button" class="btn small" @onclick="Copy">@(Copied ? "Copied" : "Copy span")</button>
+        <button type="button" @onclick="Copy">@(Copied ? "Copied" : "Copy span")</button>
         @if (Focus.HasDelegate)
         {
-            <button type="button" class="btn small" @onclick="Focus">Focus branch →</button>
+            <button type="button" @onclick="Focus">Focus branch</button>
         }
+    </div>
+    @if (tags is { Count: > 0 })
+    {
+        <section class="tx-attributes" aria-label="Span attributes">
+            <h3>Attributes (@tags.Count)</h3>
+            <dl class="tx-pop-attrs">
+                @foreach (var (key, value) in tags.OrderBy(pair => pair.Key))
+                {
+                    <dt>@key</dt><dd>@value</dd>
+                }
+            </dl>
+        </section>
+    }
+    <div class="tx-ids">
+        <h3>Trace and span IDs</h3>
+        <div class="tx-id">Trace <code>@TraceId</code><CopyButton Title="Copy trace ID" GetText="() => TraceId" /></div>
+        <div class="tx-id">Span <code>@Span.SpanId</code><CopyButton Title="Copy span ID" GetText="() => Span.SpanId" /></div>
     </div>
 }
 else
 {
-    <span class="muted">Click to pin details</span>
+    <span class="muted">Click for details</span>
 }
 
 @code {
     [Parameter, EditorRequired] public TraceSpanViewDto Span { get; set; } = default!;
     [Parameter, EditorRequired] public string ServiceColor { get; set; } = "";
+    [Parameter] public RenderFragment? ChildContent { get; set; }
     [Parameter] public bool Pinned { get; set; }
-    [Parameter] public string ReferenceKind { get; set; } = "";
+    [Parameter] public EventCallback Close { get; set; }
+    [Parameter] public IReadOnlyList<TraceSpanViewDto> Spans { get; set; } = [];
     [Parameter] public string TraceId { get; set; } = "";
     [Parameter] public EventCallback Copy { get; set; }
     [Parameter] public bool Copied { get; set; }
@@ -97,18 +81,6 @@ else
         return null;
     }
 
-    private IEnumerable<(string, string)> Context()
-    {
-        yield return ("Self share", $"{Span.Share * 100:0.#}% of {ReferenceKind} time");
-        if (Tag("http.request.method", "http.method") is { } method) yield return ("Method", method);
-        if (Tag("http.route", "url.path", "http.target") is { } route) yield return ("Route", route);
-        if (Tag("server.address", "net.peer.name", "http.host") is { } host) yield return ("Server", host);
-        if (Tag("db.system.name", "db.system") is { } db) yield return ("System", db);
-        if (Tag("db.namespace", "db.name") is { } name) yield return ("Database", name);
-        if (Tag("db.operation.name", "db.operation") is { } op) yield return ("Operation", op);
-        if (Tag("beesharp.step.name") is { } step) yield return ("Step", step);
-        if (Tag("exception.type") is { } type) yield return ("Exception", type);
-    }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {

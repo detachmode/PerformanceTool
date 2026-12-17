@@ -15,7 +15,7 @@
 @inject IJSRuntime JS
 
 <PageTitle>Calls · Beesharp</PageTitle>
-
+<PageFilter Label="endpoints" Value="@filter.Search" ValueChanged="q => ApplyFilter(filter.WithSearch(q), reloadEndpoints: true)" />
 @{
     var s = Sim.Current;
     var hasRun = DataMode.IsFakeMode || UseServer;
@@ -51,15 +51,6 @@ else
             </div>
         }
         <div class="cl-left-top">
-            <div class="cl-search">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
-                <input type="text" value="@searchText" placeholder="Filter endpoints…" aria-label="Filter endpoints" autocomplete="off" spellcheck="false"
-                       @oninput="OnSearchInput" />
-                @if (searchText.Length > 0)
-                {
-                    <button type="button" class="cl-search-x" aria-label="Clear endpoint search" @onclick="ClearSearch">✕</button>
-                }
-            </div>
 
             <div class="cl-left-controls">
                 @if (labels.Count > 1)
@@ -398,7 +389,6 @@ else
     private bool chaseCall;
     private bool panelPushed;      // this visit pushed the panel's history entry, so closing it goes back
     private bool cameFromHistory;  // this visit opened the call out of the origin's bee, so history goes back to it
-    private string searchText = "";
     private string minMsText = "";
     private int epFilter; // 0=all, 1=slow, 2=failed
     private string epSort = "p95";
@@ -493,7 +483,6 @@ else
 
     private void SyncInputsFromFilter()
     {
-        searchText = filter.Search;
         selectedEndpoint = filter.Endpoint;
         minMsText = filter.MinMs is { } lo && filter.MaxMs is null ? lo.ToString("0.##", CultureInfo.InvariantCulture) : "";
     }
@@ -567,31 +556,6 @@ else
     {
         epSort = sort;
         SortEndpoints();
-    }
-
-    private void OnSearchInput(ChangeEventArgs e)
-    {
-        searchText = e.Value?.ToString() ?? "";
-        debounceCts?.Cancel();
-        debounceCts?.Dispose();
-        debounceCts = new CancellationTokenSource();
-        var ct = debounceCts.Token;
-        _ = Task.Run(async () =>
-        {
-            try
-            {
-                await Task.Delay(220, ct);
-                await InvokeAsync(() => ApplyFilter(filter.WithSearch(searchText), reloadEndpoints: true));
-            }
-            catch (OperationCanceledException) { }
-            catch (ObjectDisposedException) { }
-        }, CancellationToken.None);
-    }
-
-    private void ClearSearch()
-    {
-        searchText = "";
-        ApplyFilter(filter.WithSearch(""), reloadEndpoints: true);
     }
 
     private void OnMinMsSliderInput(ChangeEventArgs e)

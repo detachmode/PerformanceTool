@@ -25,6 +25,19 @@ public class TraceTreeTests
         HttpStatus: null,
         Attributes: null);
 
+    [Fact]
+    public void Comparison_matches_repeated_children_by_parent_and_visit()
+    {
+        var a = Span("query", 2);
+        var b = a with { SpanId = "query2" };
+        var result = SpanComparison.Align(
+            [Span("root", 0), Span("pay", 1), a, b, Span("refund", 1)],
+            [Span("other", 0), Span("pay", 1), a, b, Span("refund", 1), a]);
+        Assert.Equal(6, result.Count);
+        Assert.Equal("query2", result[3].Example!.SpanId);
+        Assert.Null(result[5].Original);
+    }
+
     private static List<TraceSpanViewDto> SampleRows() =>
     [
         Span("root", 0),

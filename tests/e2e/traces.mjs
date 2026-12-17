@@ -16,7 +16,9 @@ try {
         await rows.nth(1).waitFor();
         const count = await rows.count();
         const row = rows.nth(1);
-        const details = page.getByRole('dialog', { name: 'Span details' });
+        const waterfall = page.locator('.tx-list');
+        const before = await waterfall.boundingBox();
+        const details = page.getByRole('region', { name: 'Span details' });
         if (width > 500) {
             await row.hover();
             await page.getByRole('tooltip').waitFor();
@@ -25,8 +27,12 @@ try {
             await row.tap();
         }
         await details.waitFor();
+        const after = await waterfall.boundingBox();
+        assert.equal(before.width, after.width);
+        assert((await details.boundingBox()).y >= after.y + after.height);
         assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
-        await details.getByText('Trace and span IDs').click();
+        assert.equal(await details.locator('details').count(), 0);
+        await details.getByText('Trace and span IDs').waitFor();
         await details.getByRole('button', { name: 'Copy span ID' }).waitFor();
         await page.keyboard.press('Escape');
         await details.waitFor({ state: 'hidden' });
@@ -43,7 +49,9 @@ try {
         const saved = page.locator('.tx-entry[aria-pressed=true] code');
         if (await saved.count()) {
             const traceId = await saved.textContent();
-            const query = page.locator('#trace-query');
+            const toggle = page.locator('.search-toggle');
+            if (await toggle.isVisible()) await toggle.click();
+            const query = page.getByRole('combobox', { name: 'Search workspace' });
             await query.fill(traceId.toUpperCase());
             await query.press('Enter');
             await page.waitForURL(url => url.searchParams.get('traceId') === traceId.toLowerCase());

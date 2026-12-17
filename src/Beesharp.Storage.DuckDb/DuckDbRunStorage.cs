@@ -901,6 +901,34 @@ public sealed partial class DuckDbRunStorage : IRunStorage
         }
     }
 
+    /// <inheritdoc />
+    public Task<IReadOnlyList<BeeSearchHit>> SearchBeesAsync(TraceAnalytics.TraceKey key, CancellationToken ct = default)
+    {
+        lock (dbLock)
+        {
+            ct.ThrowIfCancellationRequested();
+            using var cmd = conn.CreateCommand();
+            var predicate = key.Sequence.HasValue ? "b.sequence = $1" : "starts_with(lower(b.trace_id), $1)";
+            cmd.CommandText = $"""
+                SELECT r.run_id, r.started_utc, r.plan_json, b.sequence, b.entry, b.trace_id,
+                       EXISTS (SELECT 1 FROM trace_fetches t WHERE t.run_id = b.run_id AND t.trace_id = b.trace_id
+                               AND t.status = 'found' AND t.span_count > 0)
+                FROM bees b JOIN runs r ON r.run_id = b.run_id
+                WHERE {predicate}
+                ORDER BY r.started_utc DESC, r.run_id, b.sequence LIMIT 30
+                """;
+            cmd.Parameters.Add(new DuckDBParameter(key.Sequence is int seq ? (object)seq : key.TraceId!.ToLowerInvariant()));
+            var matches = new List<BeeSearchHit>();
+            using var reader = cmd.ExecuteReader();
+            while (reader.Read())
+                matches.Add(new(reader.GetString(0), DateTimeOffset.Parse(reader.GetString(1)),
+                    reader.IsDBNull(2) ? null : LoadPlan.SummarizeNameFromJson(reader.GetString(2)),
+                    Convert.ToInt32(reader.GetValue(3)), Convert.ToInt32(reader.GetValue(4)),
+                    reader.IsDBNull(5) ? null : reader.GetString(5), reader.GetBoolean(6)));
+            return Task.FromResult<IReadOnlyList<BeeSearchHit>>(matches);
+        }
+    }
+
     /// <summary>
     /// Loads the full stored run record, including plan, step definitions, bee summaries, and preflight/shutdown program runs.
     /// </summary>

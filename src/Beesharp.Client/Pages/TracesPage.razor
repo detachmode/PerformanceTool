@@ -22,24 +22,7 @@
                 }
             </select>
         </label>
-        <label class="tx-field" for="trace-query">Bee # or trace ID</label>
-        <form class="top-goto @BeeLookupClass()" @onsubmit="OpenBeeFromInputAsync" @onsubmit:preventDefault>
-            <svg class="top-goto-ico" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
-            <input id="trace-query" type="text"
-                   spellcheck="false"
-                   class="top-goto-in"
-                   value="@beeQuery"
-                   @oninput="OnBeeQueryInput"
-                   placeholder="Bee # or trace ID"
-                   aria-label="Open bee number or trace ID"
-                   aria-invalid="@Aria.Bool(beeLookupState == BeeLookupState.NotFound)"
-                   title="Enter a bee number or paste a 32-character trace ID" />
-            @if (!string.IsNullOrEmpty(beeLookupText))
-            {
-                <span class="top-goto-hint @BeeLookupClass()" role="status">@beeLookupText</span>
-            }
-            <button type="submit" class="top-goto-btn" disabled="@(busy || (TraceKey is null && !TryParseBee(beeQuery, out _)) || beeLookupState == BeeLookupState.NotFound)" title="Open bee trace">Go</button>
-        </form>
+        <PageFilter Label="saved traces" @bind-Value="filter" />
         @if (selected != null && steps.Count > 0)
         {
             <label class="tx-field">Step
@@ -60,9 +43,8 @@
     </div>
     @if (run != null && stored.Count > 0)
     {
-        <details class="tx-saved" open="@(BeeNumber is null && TraceId is null)">
-            <summary>Stored in Beesharp <b>@stored.Count</b></summary>
-            <input type="search" aria-label="Filter stored traces" placeholder="Find bee, trace ID or reason…" @bind="filter" @bind:event="oninput" />
+        <section class="tx-saved" aria-label="Saved traces">
+            <div>Saved traces <b>@stored.Count(Matches)</b></div>
             <div class="tx-results">
                 @foreach (var item in stored.Where(Matches))
                 {
@@ -86,7 +68,7 @@
                 }
                 @if (!stored.Any(Matches)) { <p class="muted">No stored traces match this filter.</p> }
             </div>
-        </details>
+        </section>
     }
     else if (!busy && run != null && indexReady)
     {
@@ -104,44 +86,17 @@
             <p class="muted">Jaeger · on demand · unsaved</p>
         }
         @if (trace.Note != null) { <p class="muted">@trace.Note</p> }
-        <div class="tx-inspect">
-            <div><span>B@(bee) · @rows.Count @(rows.Count == 1 ? "span" : "spans")</span> · <b style="color:@ServiceColor(selected)">@selected.Service</b> · @selected.Name @selected.HttpStatus</div>
-            <span>Start <b>+@Ms(selected.StartOffsetMs)</b></span>
-            <span>Duration <b>@Ms(selected.DurationMs)</b></span>
-            <span title="Time outside direct child spans">Self <b>@Ms(selected.SelfMs)</b></span>
-            @if (selected.IsError) { <b style="color:var(--failed)">Error @selected.StatusMessage</b> }
-        </div>
-        var visible = tree.VisibleRows(collapsed);
-        var hasParents = tree.ParentCount > 0;
-        var allCollapsed = hasParents && tree.AreAllCollapsed(collapsed);
-        var anyCollapsed = collapsed.Count > 0;
         <div class="tx-list" @onmouseleave="ClearHover">
                 <div class="tx-row tx-head muted">
                     <span class="tx-head-name">
-                        <span>Service / span</span>
-                        @if (hasParents)
-                        {
-                            <span class="tx-head-actions">
-                                @if (!allCollapsed)
-                                {
-                                    <button type="button" class="tx-mini-btn" title="Collapse all spans" @onclick="CollapseAll">Collapse all</button>
-                                }
-                                @if (anyCollapsed)
-                                {
-                                    <button type="button" class="tx-mini-btn" title="Expand all spans" @onclick="ExpandAll">Expand all</button>
-                                }
-                            </span>
-                        }
+                        <span>B@(bee) · @rows.Count @(rows.Count == 1 ? "span" : "spans")</span>
                     </span>
                     <span class="tx-axis">@Ms(start)<span>@Ms(end)</span></span>
                     <span>Duration</span>
                 </div>
-                @foreach (var s in visible)
+                @foreach (var s in rows)
                 {
                     var hasChildren = tree.HasChildren(s.SpanId);
-                    var isCollapsed = hasChildren && collapsed.Contains(s.SpanId);
-                    var hiddenCount = isCollapsed ? tree.DescendantCount(s.SpanId) : 0;
-                    var subtreeCollapsed = hasChildren && tree.HasCollapsedInSubtree(s.SpanId, collapsed);
                     var ownSpeed = TraceTree.ClassifySpeed(s);
                     var childWorst = hasChildren ? tree.DescendantWorstSpeed(s.SpanId) : SpanSpeed.Fast;
                     var childAlert = childWorst > SpanSpeed.Fast && childWorst > ownSpeed ? childWorst : SpanSpeed.Fast;
@@ -157,55 +112,7 @@
                          @onmousemove="e => OnHoverMove(s, e)"
                          @onmouseleave="() => OnLeave(s)">
                         <div class="tx-name" style="--depth:@Math.Min(8, s.Depth - minDepth)">
-                            @if (hasChildren)
-                            {
-                                <button @onkeyup:stopPropagation type="button" class="tx-caret @(isCollapsed ? "collapsed" : "")" aria-expanded="@Aria.Bool(!isCollapsed)" aria-label="@(isCollapsed ? "Expand span" : "Collapse span")" @onclick="() => ToggleOne(s.SpanId)" @onclick:stopPropagation="true">
-                                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                                        @if (isCollapsed)
-                                        {
-                                            <polyline points="9 6 15 12 9 18" />
-                                        }
-                                        else
-                                        {
-                                            <polyline points="6 9 12 15 18 9" />
-                                        }
-                                    </svg>
-                                </button>
-                            }
-                            else
-                            {
-                                <span class="tx-caret-gap" aria-hidden="true"></span>
-                            }
-                            <span class="tx-label"><small style="color:@ServiceColor(s)">@s.Service</small><span>@s.Name</span></span>
-                            @if (isCollapsed)
-                            {
-                                <span class="tx-hidden-count mono @childAlertCss" title="@(childAlertTip is not null ? $"{hiddenCount} hidden · {childAlertTip}" : $"{hiddenCount} hidden child {(hiddenCount == 1 ? "span" : "spans")}")">+@hiddenCount</span>
-                            }
-                            <span class="tx-row-actions" @onkeyup:stopPropagation>
-                                @if (hasChildren)
-                                {
-                                    <button type="button" class="tx-sub-toggle" title="@(subtreeCollapsed ? "Expand all children" : "Collapse all children")" @onclick="() => ToggleSubtree(s.SpanId)" @onclick:stopPropagation="true">@(subtreeCollapsed ? "Expand all" : "Collapse all")</button>
-                                }
-                                <button type="button" class="tx-row-ico @(copiedSpanId == s.SpanId ? "copy-ok" : "")"
-                                        title="@(copiedSpanId == s.SpanId ? "Copied" : "Copy span data")"
-                                        aria-label="Copy span data"
-                                        @onclick="() => CopySpanAsync(s)" @onclick:stopPropagation="true">
-                                    @if (copiedSpanId == s.SpanId)
-                                    {
-                                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12" /></svg>
-                                    }
-                                    else
-                                    {
-                                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2" ry="2" /><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" /></svg>
-                                    }
-                                </button>
-                                @if (s.SpanId != Branch)
-                                {
-                                    <button type="button" class="tx-row-ico" title="Focus branch" aria-label="Focus branch" @onclick="() => FocusBranch(s.SpanId)" @onclick:stopPropagation="true">
-                                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3" /><path d="M12 2v4m0 12v4M2 12h4m12 0h4" /></svg>
-                                    </button>
-                                }
-                            </span>
+                            <span class="tx-label"><small style="color:@ServiceColor(s)">@s.Service</small><span>@TracePercentiles.Operation(s)</span></span>
                         </div>
                         <span class="tx-track"><i data-span-bar="@s.SpanId" class="@childAlertCss" style="@Bar(s)" title="@childAlertTip"></i></span>
                         <span class="tx-time">
@@ -218,7 +125,7 @@
                     </div>
                 }
             </div>
-        @if (hovered is { } h)
+        @if (pin == null && hovered is { } h)
         {
             var anchorY = popHasBar ? (popBarTop + popBarBottom) / 2.0 : hoverY;
             var placeAbove = anchorY >= viewportH * 0.52;
@@ -230,10 +137,13 @@
         }
         @if (pin != null)
         {
-            <div @key="pin" id="span-details" class="tx-pinned" popover="auto" role="dialog" aria-label="Span details">
-                <SpanInspector Span="selected" ServiceColor="@ServiceColor(selected)" Pinned="true" TraceId="@trace.TraceId" ReferenceKind="@trace.ReferenceKind"
+            <div @key="pin" id="span-details" class="tx-pinned" role="region" aria-label="Span details" @onkeydown='e => { if (e.Key == "Escape") pin = null; }'>
+                <SpanInspector Span="selected" ServiceColor="@ServiceColor(selected)" Pinned="true" TraceId="@trace.TraceId"
+                               Spans="trace.Spans" Close="() => pin = null"
                                Copy="() => CopySpanAsync(selected)" Copied="@(copiedSpanId == selected.SpanId)"
-                               Focus="@(selected.SpanId == Branch ? default : EventCallback.Factory.Create(this, () => FocusBranch(selected.SpanId)))" />
+                               Focus="@(selected.SpanId == Branch ? default : EventCallback.Factory.Create(this, () => FocusBranch(selected.SpanId)))">
+                    <SpanBenchmarks Trace="trace" Span="selected" Bee="bee" Branch="@Branch" Previous="comparison" Jump="JumpToExample" />
+                </SpanInspector>
             </div>
         }
     }
@@ -245,14 +155,8 @@
     [SupplyParameterFromQuery(Name = "branch")] public string? Branch { get; set; }
     [SupplyParameterFromQuery(Name = "span")] public string? Span { get; set; }
     [SupplyParameterFromQuery(Name = "traceId")] public string? TraceId { get; set; }
-    private string? TraceKey => TraceAnalytics.ParseKey(beeQuery)?.TraceId;
-    private string? run, message, lastBranch;
+    private string? run, message;
     private int bee, minDepth;
-    private string beeQuery = "";
-    private enum BeeLookupState { None, Checking, Found, NotFound }
-    private BeeLookupState beeLookupState;
-    private string? beeLookupText;
-    private CancellationTokenSource? beeLookupCts;
     private bool busy, indexReady;
     private string filter = "";
     private bool Matches(TraceFetchDto item)
@@ -327,19 +231,14 @@
             serviceColors[service] = i < palette.Length ? palette[i] : $"hsl({175 + i * 47 % 150} 80% 78%)";
         }
     }
-    private readonly HashSet<string> collapsed = new(StringComparer.Ordinal);
     private readonly Stack<string?> branchStack = new();
     private CancellationTokenSource? loading;
 
-    private static string Link(string id, int? n, string? branch, string? span = null) =>
-        $"traces?run={Uri.EscapeDataString(id)}" + (n.HasValue ? $"&bee={n}" : "") +
-        (string.IsNullOrEmpty(branch) ? "" : $"&branch={Uri.EscapeDataString(branch)}") +
-        (span is null ? "" : $"&span={Uri.EscapeDataString(span)}");
     private Task Go(string? id, int? n, string? branch = null, bool keepHistory = false)
     {
         if (!keepHistory) branchStack.Clear();
         if (string.IsNullOrEmpty(id)) return LoadAsync();
-        var url = Link(id, n, branch);
+        var url = TraceLink.Href(id, n, branch);
         if (Nav.Uri == Nav.ToAbsoluteUri(url).AbsoluteUri) return LoadAsync();
         Nav.NavigateTo(url);
         return Task.CompletedTask;
@@ -351,10 +250,20 @@
     }
     private Task GoBack()
     {
+        if (comparison?.Target != null) return JumpToExample(comparison with { Target = null });
         var previous = branchStack.Count > 0 ? branchStack.Pop() : null;
         return Go(run, bee, previous, keepHistory: true);
     }
     protected override Task OnParametersSetAsync() => LoadAsync();
+
+    private (string? Run, int Bee, string Filter)? revealed;
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (busy || stored.Count == 0 || revealed == (run, bee, filter)) return;
+        revealed = (run, bee, filter);
+        try { await JS.InvokeVoidAsync("revealSavedTrace"); }
+        catch (JSDisconnectedException) { }
+    }
 
     private async Task LoadAsync()
     {
@@ -363,12 +272,11 @@
         var ct = loading.Token;
         busy = true;
         message = null;
+        var jump = pendingComparison;
+        pendingComparison = comparison = null;
         pin = null;
         selected = null;
         ClearHover();
-        var prevRun = run;
-        var prevBee = bee;
-        var prevBranch = lastBranch;
         try
         {
             if (runs.Count == 0)
@@ -392,11 +300,8 @@
                 indexReady = true;
             }
             bee = BeeNumber ?? (stored.FirstOrDefault()?.Sequence + 1 ?? 1);
-            beeLookupState = BeeLookupState.None;
-            beeLookupText = null;
-            beeQuery = TraceId ?? (BeeNumber != null || stored.Count > 0 ? bee.ToString(System.Globalization.CultureInfo.InvariantCulture) : "");
-            if (beeQuery.Length == 0) { trace = null; return; }
-            var traceKey = TraceKey;
+            if (TraceId == null && BeeNumber == null && stored.Count == 0) { trace = null; return; }
+            var traceKey = TraceAnalytics.ParseKey(TraceId)?.TraceId;
             if (TraceId != null && traceKey == null) { message = "Enter a 32-character hexadecimal trace ID."; return; }
             var saved = traceKey != null
                 ? stored.FirstOrDefault(t => string.Equals(t.TraceId, traceKey, StringComparison.OrdinalIgnoreCase))
@@ -406,7 +311,7 @@
             {
                 var lookup = saved == null ? "&lookup=true" : "";
                 var key = traceKey ?? $"B{bee}";
-                var response = await Http.GetFromJsonAsync<TraceViewDto>($"{path}/{key}?maxSpans=500{lookup}", ct);
+                var response = await Http.GetFromJsonAsync<TraceViewDto>($"{path}/{key}?maxSpans={TracePercentiles.ViewLimit}{lookup}", ct);
                 ct.ThrowIfCancellationRequested();
                 trace = response;
                 if (trace?.Found == true) IndexTrace(trace.Spans);
@@ -429,9 +334,12 @@
                 else rows = [rows[i], .. rows.Skip(i + 1).TakeWhile(s => s.Depth > rows[i].Depth)];
             }
             selected = rows.FirstOrDefault(s => s.SpanId == Span) ?? rows[0];
-            if (prevRun != run || prevBee != bee || prevBranch != Branch) collapsed.Clear();
-            lastBranch = Branch;
             LayoutRows();
+            if (jump != null && selected.SpanId == Span)
+            {
+                comparison = jump;
+                pin = new object();
+            }
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
         catch (HttpRequestException ex) when (ex.StatusCode == System.Net.HttpStatusCode.NotFound) { message = TraceId != null ? "Trace ID not found in this run." : "Bee or run unavailable. Choose another bee."; }
@@ -448,15 +356,23 @@
     }
     private static string Color(TraceSpanViewDto s) => TraceTree.SpeedColor(s);
     private static string Ms(double n) => $"{n:0.##} ms";
-    private static string Tip(TraceSpanViewDto s) => $"{s.Service} · {s.Name} · {Ms(s.DurationMs)} · self {Ms(s.SelfMs)}";
+    private static string Tip(TraceSpanViewDto s) => $"{s.Service} · {TracePercentiles.Operation(s)} · {Ms(s.DurationMs)} · self {Ms(s.SelfMs)}";
     private string Bar(TraceSpanViewDto s) => FormattableString.Invariant($"--t:{Color(s)};left:{100 * (s.StartOffsetMs - start) / Math.Max(.001, end - start)}%;width:{100 * s.DurationMs / Math.Max(.001, end - start)}%");
-    private void ToggleOne(string spanId)
+    private SpanComparison? comparison, pendingComparison;
+
+    private Task JumpToExample(SpanComparison next)
     {
-        if (!collapsed.Add(spanId)) collapsed.Remove(spanId);
+        var target = next.Target?.Example;
+        var id = target?.SpanId ?? next.Original[0].SpanId;
+        var url = TraceLink.Href(run!, target == null ? next.OriginalBee : target.Sequence + 1,
+            target == null ? next.OriginalBranch : id, id);
+        pendingComparison = next;
+        branchStack.Clear();
+        if (Nav.Uri == Nav.ToAbsoluteUri(url).AbsoluteUri) return LoadAsync();
+        Nav.NavigateTo(url);
+        return Task.CompletedTask;
     }
-    private void ToggleSubtree(string spanId) => tree.ToggleSubtree(spanId, collapsed);
-    private void CollapseAll() => tree.CollapseAll(collapsed);
-    private void ExpandAll() => TraceTree.ExpandAll(collapsed);
+
     private object? pin;
     private void OnRowKey(KeyboardEventArgs e, TraceSpanViewDto s)
     {
@@ -465,6 +381,7 @@
     private void SelectSpan(TraceSpanViewDto s)
     {
         selected = s;
+        comparison = null;
         pin = new object();
         ClearHover();
     }
@@ -482,6 +399,7 @@
     }
     private void StartHoverDwell(TraceSpanViewDto s, double x, double y)
     {
+        if (pin != null) return;
         hoverX = x;
         hoverY = y;
         pendingHover = s;
@@ -568,133 +486,6 @@
         var maxHBelow = Math.Max(120, Math.Min(360, viewportH - top - 12));
         return FormattableString.Invariant($"left:{left:0}px;top:{top:0}px;max-height:{maxHBelow:0}px;--arrow-x:{arrowX:0}px");
     }
-    private static bool TryParseBee(string? text, out int num)
-    {
-        num = 0;
-        var raw = (text ?? "").AsSpan().Trim();
-        if (raw.IsEmpty) return false;
-        if (raw.StartsWith("bee", StringComparison.OrdinalIgnoreCase)) raw = raw[3..].TrimStart();
-        if (raw.Length > 0 && (raw[0] == '#' || raw[0] == 'B' || raw[0] == 'b')) raw = raw[1..].TrimStart();
-        return int.TryParse(raw, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out num) && num >= 1;
-    }
-
-    private string BeeLookupClass() => beeLookupState switch
-    {
-        BeeLookupState.Found => "ok",
-        BeeLookupState.NotFound => "err",
-        BeeLookupState.Checking => "muted",
-        _ => ""
-    };
-
-    private void OnBeeQueryInput(ChangeEventArgs e)
-    {
-        beeQuery = e.Value?.ToString() ?? "";
-        CancelBeeLookup();
-
-        if (string.IsNullOrWhiteSpace(beeQuery))
-        {
-            beeLookupState = BeeLookupState.None;
-            beeLookupText = null;
-            return;
-        }
-
-        if (TraceKey is { } key)
-        {
-            var match = stored.FirstOrDefault(t => string.Equals(t.TraceId, key, StringComparison.OrdinalIgnoreCase));
-            beeLookupState = match is null ? BeeLookupState.None : BeeLookupState.Found;
-            beeLookupText = match is null ? "Trace ID" : $"✓ B{match.Sequence + 1}";
-            return;
-        }
-
-        if (!TryParseBee(beeQuery, out var n))
-        {
-            beeLookupState = BeeLookupState.NotFound;
-            beeLookupText = "Invalid #";
-            return;
-        }
-
-        if (string.IsNullOrEmpty(run))
-        {
-            beeLookupState = BeeLookupState.None;
-            beeLookupText = null;
-            return;
-        }
-
-        if (stored.FirstOrDefault(t => t.Sequence + 1 == n) is { } saved)
-        {
-            beeLookupState = BeeLookupState.Found;
-            beeLookupText = $"✓ {saved.SpanCount} spans";
-            return;
-        }
-
-        var runInfo = runs.FirstOrDefault(r => r.RunId == run);
-        if (runInfo is { TotalBees: > 0 } && n > runInfo.TotalBees)
-        {
-            beeLookupState = BeeLookupState.NotFound;
-            beeLookupText = "Not found";
-            return;
-        }
-
-        beeLookupState = BeeLookupState.Checking;
-        beeLookupText = "…";
-        var cts = new CancellationTokenSource();
-        beeLookupCts = cts;
-        _ = CheckBeeTraceAsync(run, n, cts.Token);
-    }
-
-    private async Task CheckBeeTraceAsync(string targetRun, int targetBee, CancellationToken ct)
-    {
-        try
-        {
-            await Task.Delay(240, ct);
-            var url = $"api/runs/{Uri.EscapeDataString(targetRun)}/traces/B{targetBee}?maxSpans=1&lookup=true";
-            var res = await Http.GetFromJsonAsync<TraceViewDto>(url, ct);
-            if (ct.IsCancellationRequested || run != targetRun) return;
-            if (res is { Found: true })
-            {
-                beeLookupState = BeeLookupState.Found;
-                beeLookupText = res.TotalSpans > 0 ? $"✓ {res.TotalSpans} spans" : "✓ Found";
-            }
-            else
-            {
-                beeLookupState = BeeLookupState.NotFound;
-                beeLookupText = "Not found";
-            }
-            await InvokeAsync(StateHasChanged);
-        }
-        catch (OperationCanceledException) { }
-        catch (ObjectDisposedException) { }
-        catch
-        {
-            if (ct.IsCancellationRequested) return;
-            beeLookupState = BeeLookupState.NotFound;
-            beeLookupText = "Not found";
-            try { await InvokeAsync(StateHasChanged); } catch (ObjectDisposedException) { }
-        }
-    }
-
-    private Task OpenBeeFromInputAsync()
-    {
-        if (TraceKey is { } key && run != null)
-        {
-            branchStack.Clear();
-            Nav.NavigateTo($"traces?run={Uri.EscapeDataString(run)}&traceId={key}");
-            return Task.CompletedTask;
-        }
-        if (!TryParseBee(beeQuery, out var n)) return Task.CompletedTask;
-        CancelBeeLookup();
-        beeLookupState = BeeLookupState.None;
-        beeLookupText = null;
-        return Go(run, n);
-    }
-
-    private void CancelBeeLookup()
-    {
-        beeLookupCts?.Cancel();
-        beeLookupCts?.Dispose();
-        beeLookupCts = null;
-    }
-
     private string? copiedSpanId;
     private CancellationTokenSource? copyResetCts;
 
@@ -742,7 +533,6 @@
     public void Dispose()
     {
         CancelCopyReset();
-        CancelBeeLookup();
         CancelHoverDelay();
         loading?.Cancel();
         loading?.Dispose();

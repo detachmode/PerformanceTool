@@ -93,8 +93,19 @@ public sealed class HostTraceEndpointsTests : IDisposable
             Assert.True(view!.Found);
             Assert.Equal(("B1", 2, "bee"), (view.BeeName, view.TotalSpans, view.ReferenceKind));
             Assert.Equal(["beesharp", "items-api"], view.Services);
+            foreach (var query in new[] { "B1", view.TraceId[..8] })
+            {
+                var hits = await http.GetFromJsonAsync<BeeSearchHit[]>($"/api/runs/search?q={query}", Json);
+                var hit = Assert.Single(hits!);
+                Assert.Equal((runId, 0, view.TraceId, true), (hit.RunId, hit.Sequence, hit.TraceId, hit.SavedTrace));
+            }
             var byId = await http.GetFromJsonAsync<TraceViewDto>($"/api/runs/{runId}/traces/{view.TraceId}", Json);
             Assert.Equal(view.TraceId, byId!.TraceId);
+            var distribution = await http.GetFromJsonAsync<TracePercentiles>(
+                $"/api/runs/{runId}/traces/{view.TraceId}/spans/00000000000000a2/percentiles", Json);
+            Assert.True(distribution!.SavedSpansOnly);
+            Assert.Equal([50, 95, 99], distribution.Points.Select(p => p.Rank));
+            Assert.All(distribution.Points, p => Assert.Equal(20, p.Example!.DurationMs));
 
             var hotspots = await http.GetFromJsonAsync<HotspotsResultDto>($"/api/runs/{runId}/hotspots?limit=5", Json);
             Assert.Matches(@"traces: (\d+) of \1 found", hotspots!.Coverage.Line);

@@ -189,6 +189,37 @@ public sealed class InMemoryRunStorage : IRunStorage
     public Task FlushAsync(CancellationToken ct = default) => Task.CompletedTask;
 
     /// <inheritdoc />
+    public Task<IReadOnlyList<BeeSearchHit>> SearchBeesAsync(TraceAnalytics.TraceKey key, CancellationToken ct = default)
+    {
+        lock (sync)
+        {
+            var matches = new List<BeeSearchHit>();
+            foreach (var run in runs.OrderByDescending(r => r.StartedUtc).ThenBy(r => r.RunId, StringComparer.Ordinal))
+            {
+                ct.ThrowIfCancellationRequested();
+                if (key.Sequence is int seq)
+                {
+                    if (run.Bees.TryGetValue(seq, out var bee)) Add(bee);
+                }
+                else if (key.TraceId is { } prefix)
+                {
+                    foreach (var bee in run.Bees.Values.Where(b => b.TraceId?.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) == true)
+                                 .OrderBy(b => b.Sequence).Take(30 - matches.Count)) Add(bee);
+                }
+                if (matches.Count == 30) break;
+
+                void Add(StoredBeeDetail bee)
+                {
+                    var saved = bee.TraceId != null && run.Traces.TryGetValue(bee.TraceId, out var trace)
+                        && trace.Fetch.Status == TraceFetchStatus.Found && trace.Fetch.SpanCount > 0;
+                    matches.Add(new(run.RunId, run.StartedUtc, LoadPlan.SummarizeName(run.Plan), bee.Sequence, bee.Entry, bee.TraceId, saved));
+                }
+            }
+            return Task.FromResult<IReadOnlyList<BeeSearchHit>>(matches);
+        }
+    }
+
+    /// <inheritdoc />
     public Task<IReadOnlyList<StoredRunSummary>> ListRunsAsync(int limit = 50, CancellationToken ct = default)
     {
         lock (sync)

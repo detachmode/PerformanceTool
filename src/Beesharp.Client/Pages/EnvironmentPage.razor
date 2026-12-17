@@ -19,7 +19,6 @@
     var rt = s.Runtime;
     var env = Envs.Active;
     var staticRows = env is null ? [] : env.Variables.Where(v => v.Key.Trim().Length > 0 && Match(v.Key)).ToList();
-    var staticTotal = env?.Variables.Count(v => v.Key.Trim().Length > 0) ?? 0;
     var filtering = filter.Trim().Length > 0;
     var runRows = rt?.Run.Values.Where(v => Match(v.Key)).ToList() ?? [];
     var total = rt?.TotalValues ?? 0;
@@ -29,13 +28,7 @@
 <ScrollMemory Key="environment" />
 
 <div class="page env-page">
-    @if (staticTotal + total >= 8)
-    {
-        <div class="env-filterrow">
-            <input class="rt-filter" type="search" placeholder="Filter keys…" aria-label="Filter keys" autocomplete="off" spellcheck="false"
-                   value="@filter" @oninput="e => filter = e.Value?.ToString() ?? string.Empty" />
-        </div>
-    }
+    <PageFilter Label="keys" @bind-Value="filter" />
 
     @* ---------- static values ---------- *@
     <section class="env-sec" aria-labelledby="env-static">

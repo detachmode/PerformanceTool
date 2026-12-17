@@ -277,6 +277,9 @@ public interface IRunStorage : IAsyncDisposable
     /// <returns>Aggregated log facet counts for levels, entries, and steps.</returns>
     Task<LogFacets> GetLogFacetsAsync(string runId, LogQuery query, CancellationToken ct = default);
 
+    /// <summary>Find up to 30 bees by sequence or trace ID prefix across runs, newest runs first.</summary>
+    Task<IReadOnlyList<BeeSearchHit>> SearchBeesAsync(TraceAnalytics.TraceKey key, CancellationToken ct = default);
+
     /// <summary>Auto-detected endpoint summaries and aggregate call counts for the Calls analysis page (brain 0060).</summary>
     /// <param name="runId">Unique run identifier.</param>
     /// <param name="query">Filter and grouping parameters.</param>
