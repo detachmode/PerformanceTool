@@ -94,7 +94,7 @@ else
         <div class="cl-ep-list" role="list" aria-label="Detected endpoints">
             @if (!hasRun)
             {
-                <p class="muted cl-empty">No run is loaded. Start a run on the Overview or pick one from the history.</p>
+                <p class="muted cl-empty">No run is loaded. Start a run in Scenarios or pick one from the history.</p>
             }
             else if (endpointsLoading && endpoints.Endpoints.Count == 0)
             {
@@ -168,7 +168,7 @@ else
         @if (!hasRun)
         {
             <div class="cl-right-empty muted">
-                <p>No run loaded yet. <a href="overview">Open Overview</a> to start a run.</p>
+                <p>No run loaded yet. <a href="overview">Open Scenarios</a> to start a run.</p>
             </div>
         }
         else if (detail is null)

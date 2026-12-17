@@ -176,9 +176,9 @@
                     items.Add(new(name, "Page", path));
                 if (!Sim.Current.IsIdlePlan)
                 {
-                    foreach (var path in new[] { "Overview", "Calls", "Logs", "Environment" })
-                        if (path.Contains(q, StringComparison.OrdinalIgnoreCase))
-                            items.Add(new(path, "Current run", path.ToLowerInvariant()));
+                    foreach (var (name, path) in new[] { ("Scenarios", "overview"), ("Calls", "calls"), ("Logs", "logs"), ("Runtime data", "environment") })
+                        if (name.Contains(q, StringComparison.OrdinalIgnoreCase))
+                            items.Add(new(name, "Current run", path));
                     for (int i = 0; i < Sim.Current.Labels.Count; i++)
                         if (Sim.Current.Labels[i].Contains(q, StringComparison.OrdinalIgnoreCase))
                             items.Add(new(Sim.Current.Labels[i], "Scenario", ScenarioLink.Href(i)));

@@ -177,16 +177,6 @@
 
         <div class="sc-foot">
             <span>@Format.Plural(View.Finished, "bee", "bees")</span>
-            @if (stats.HasData)
-            {
-                <span class="sep">·</span><span title="Typical duration (median)">typical @Format.Ms(stats.Median)</span>
-                <span class="sep">·</span>
-                <button type="button" class="sc-link @(stats.P95Slow ? "warn" : "")"
-                        @onclick="() => OnOpenFiltered.InvokeAsync((Index, DetailFilter.Slowest5Pct))" @onclick:stopPropagation="true"
-                        title="Open the slowest 5% of the bees">slowest 5% @Format.Ms(stats.P95)</button>
-            }
-            <span class="spacer"></span>
-            <span class="sc-time">@(Elapsed > 0 ? Format.Time(Elapsed) : "")</span>
         </div>
 
         @if (Steps.Any)
@@ -242,7 +232,6 @@
     [Parameter] public EventCallback<(int Index, int Step)> OnOpenStepInFlight { get; set; }
     [Parameter] public EventCallback<(int Index, int Step)> OnOpenStepLogs { get; set; }
 
-    private readonly ScenarioStats stats = new();
     private List<BeeBar> stageBars = [];
     private double stageMaxMs;
     private int lastFinished = -1;
@@ -281,7 +270,6 @@
             return;
         }
 
-        stats.Update(Bees, View.Finished);
         runningBarsCount = Math.Min(6, Running?.Count ?? (IsLive ? Math.Min(4, View.InFlight) : 0));
 
         if (!ReferenceEquals(lastBees, Bees) || lastFinished != View.Finished)
