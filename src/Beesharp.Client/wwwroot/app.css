@@ -3508,8 +3508,8 @@ html.phone .cmp-y-head, html.phone .cmp-y-cell { max-width: 145px; }
 .tx-filter-tag:hover { background:var(--panel2); border-color:rgba(204,204,220,.28) }
 .tx-results { flex:1 1 auto; min-height:0; overflow-y:auto }
 .tx-entry {
-    position:relative; display:flex; flex-direction:column; gap:.16rem; width:100%; text-align:left;
-    color:var(--text); font:inherit; font-size:.78rem; padding:.52rem .75rem .52rem .85rem;
+    position:relative; display:flex; flex-direction:column; gap:.08rem; width:100%; text-align:left;
+    color:var(--text); font:inherit; font-size:.76rem; line-height:1.25; padding:.34rem .65rem .34rem .75rem;
     background:transparent; border:none; border-bottom:1px solid var(--border); cursor:pointer;
 }
 .tx-entry:hover { background:var(--panel2) }
@@ -3526,7 +3526,7 @@ html.phone .cmp-y-head, html.phone .cmp-y-cell { max-width: 145px; }
 .tx-empty strong { color:var(--text) }
 
 .tx-work { display:flex; flex-direction:column; min-width:0; min-height:0; overflow:hidden; container:trace / inline-size }
-.tx-bar { flex:none; display:flex; flex-wrap:wrap; align-items:center; gap:.45rem .75rem; padding:.5rem .85rem; border-bottom:1px solid var(--border); background:var(--bg) }
+.tx-bar { flex:none; display:flex; flex-wrap:wrap; align-items:center; gap:.4rem .65rem; padding:.38rem .75rem; border-bottom:1px solid var(--border); background:var(--bg) }
 .tx-rail-toggle { flex:none; width:32px; height:32px; border:1px solid var(--border); border-radius:var(--button-radius) }
 .tx-rail-toggle[aria-pressed=false] { color:var(--inspect); border-color:rgba(110,168,254,.45) }
 .tx-who { display:inline-flex; align-items:baseline; gap:.55rem; color:var(--muted); font-size:.8rem; white-space:nowrap }
@@ -3546,24 +3546,24 @@ html.phone .cmp-y-head, html.phone .cmp-y-cell { max-width: 145px; }
 .tx.has-pin .tx-stage { grid-template-rows:minmax(150px, 1fr) minmax(240px, 46%) }
 
 .tx-list { min-height:0; overflow:auto; background:var(--panel) }
-.tx-list .tx-head { position:sticky; top:0; background:var(--panel); z-index:1; border-bottom:1px solid var(--border) }
+.tx-list .tx-head { position:sticky; top:0; background:var(--panel); z-index:1; border-bottom:1px solid var(--border); padding:.26rem .75rem; font-size:.75rem }
 .tx-head-name { display:flex; align-items:center; justify-content:space-between; gap:.4rem; min-width:0; flex-wrap:wrap }
-.tx-row { display:grid; width:100%; align-items:center; grid-template-columns:minmax(190px, 32%) 1fr 6.2rem; padding:.4rem .9rem; gap:.75rem; border:none; border-bottom:1px solid var(--border); background:none; color:inherit; font:inherit; text-align:left }
+.tx-row { display:grid; width:100%; align-items:center; grid-template-columns:minmax(210px, 34%) 1fr 7.4rem; padding:.16rem .75rem; gap:.6rem; border:none; border-bottom:1px solid var(--border); background:none; color:inherit; font:inherit; font-size:.8rem; line-height:1.25; text-align:left }
 .tx-item { cursor:pointer }
 .tx-item:hover { background:var(--panel2) }
 .tx-item:focus-visible { outline:2px solid var(--inspect); outline-offset:-2px }
 .tx-row.picked { position:relative; background:color-mix(in srgb, var(--inspect) 10%, transparent) }
-.tx-row.picked::before { content:""; position:absolute; left:3px; top:6px; bottom:6px; width:3px; border-radius:99px; background:var(--inspect); pointer-events:none }
-.tx-name { padding-left:calc(var(--depth) * 14px); position:relative; display:flex; align-items:center; gap:.28rem; min-width:0; overflow:hidden }
-.tx-label { flex:1 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
-.tx-label small { overflow:hidden; text-overflow:ellipsis }
-.tx-label>span { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+.tx-row.picked::before { content:""; position:absolute; left:3px; top:3px; bottom:3px; width:3px; border-radius:99px; background:var(--inspect); pointer-events:none }
+.tx-name { padding-left:calc(var(--depth) * 12px); position:relative; display:flex; align-items:center; gap:.25rem; min-width:0; overflow:hidden }
+.tx-label { display:flex; align-items:baseline; gap:.4rem; flex:1 1 auto; min-width:0; overflow:hidden }
+.tx-label small { flex:0 0 auto; max-width:12ch; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:.72rem }
+.tx-label>span { flex:1 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
 .tx-row>span:last-child { text-align:right }
-.tx-row small { display:block; font-size:.72rem }
-.tx-time strong { display:block; font-size:.72rem }
+.tx-time { display:inline-flex; justify-content:flex-end; align-items:baseline; gap:.35rem; white-space:nowrap }
+.tx-time strong { display:inline; font-size:.71rem }
 .tx-axis { display:flex; justify-content:space-between; color:var(--muted) }
-.tx-track { position:relative; height:1.5rem; background:repeating-linear-gradient(90deg,var(--border) 0 1px,transparent 1px 10%) }
-.tx-track i { position:absolute; background:var(--t); min-width:3px; border-radius:3px; top:5px; height:14px }
+.tx-track { position:relative; height:1.15rem; background:repeating-linear-gradient(90deg,var(--border) 0 1px,transparent 1px 10%) }
+.tx-track i { position:absolute; background:var(--t); min-width:3px; border-radius:2px; top:4px; height:10px }
 .tx-track i.has-slow { box-shadow:inset 0 0 0 1.5px var(--slow), 0 0 0 1px rgba(251,191,36,.35); background:color-mix(in srgb, var(--slow) 26%, var(--t)) }
 .tx-track i.has-fail { box-shadow:inset 0 0 0 1.5px var(--failed), 0 0 0 1px rgba(240,82,82,.4); background:color-mix(in srgb, var(--failed) 28%, var(--t)) }
 
@@ -3652,13 +3652,17 @@ html.phone .cmp-y-head, html.phone .cmp-y-cell { max-width: 145px; }
 }
 @media (max-width:700px) {
     .tx-name { padding-left:calc(var(--depth) * 6px); gap:.15rem }
-    .tx-bar { padding:.48rem .65rem; gap:.45rem; font-size:.78rem }
+    .tx-label { display:block }
+    .tx-label small { display:block; max-width:none }
+    .tx-time { display:block }
+    .tx-time strong { display:block }
+    .tx-bar { padding:.42rem .6rem; gap:.4rem; font-size:.78rem }
     .tx-bar-right { width:100%; margin-left:0 }
     .tx-bar-right .tx-field { flex:1 1 11rem; min-width:0 }
     .tx-bar-right .tx-field select { flex:1; min-width:0; max-width:none }
     .tx-bar-right .tx-jump { margin-left:auto }
     .tx-axis { font-size:.67rem }
-    .tx-row { grid-template-columns:43% 1fr 4.5rem; gap:.35rem; padding:.42rem .55rem; font-size:.75rem }
+    .tx-row { grid-template-columns:43% 1fr 4.5rem; gap:.35rem; padding:.3rem .5rem; font-size:.75rem }
 }
 
 .trace-id .icon-toggle { flex:none }
