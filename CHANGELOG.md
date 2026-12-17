@@ -2,6 +2,14 @@
 
 All notable changes to Beesharp are documented here.
 
+## v0.3.12 — 2026-12-17
+
+### Trace percentiles, workspace search and cleaner scenario cards
+
+- Added trace percentile comparison, inline span details, header search, and unified workspace controls.
+- Refreshed scenario and plan cards with a flat surface, uniform 1px hairline border, no header gradient, and a simplified footer showing only the bees count.
+- Renamed the run Overview view, breadcrumb, and navigation tab to **Scenarios**.
+
 ## v0.3.11 — 2026-12-15
 
 ### Scenario chart hover magnification
