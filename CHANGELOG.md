@@ -2,6 +2,13 @@
 
 All notable changes to Beesharp are documented here.
 
+## v0.3.13 — 2026-12-17
+
+### Full-viewport traces workbench
+
+- Redesigned the Traces view into a full-width, full-height master-detail workbench with a collapsible saved-traces left rail, quick `All` / `Failed` / `Slow` filter chips, and an independent waterfall + inline span inspector split.
+- Tightened trace waterfall rows, bars, and saved-trace rail entries to fit roughly twice as many spans and traces on one screen.
+
 ## v0.3.12 — 2026-12-17
 
 ### Trace percentiles, workspace search and cleaner scenario cards
