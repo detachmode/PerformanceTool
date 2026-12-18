@@ -91,6 +91,7 @@ public sealed partial class DuckDbRunStorage : IRunStorage
         conn = new DuckDBConnection($"Data Source={dbPath}");
         conn.Open();
         InitializeSchema();
+        FinalizeInterruptedRuns();
 
         if (this.retention.MaxSizeBytes is > 0)
         {
@@ -315,6 +316,63 @@ public sealed partial class DuckDbRunStorage : IRunStorage
             using var r = maxCmd.ExecuteReader();
             if (r.Read()) nextCallId = r.GetInt64(0);
             if (r.NextResult() && r.Read()) nextLogId = r.GetInt64(0);
+        }
+    }
+
+    /// <summary>
+    /// A run row in an active state can only belong to a process that no longer exists when storage is opened
+    /// (DuckDB is single-process). Deploys and crashes leave the newest run stuck as "Running", which hides it
+    /// from the Runs page and Compare page that treat active states as the live run. Close those runs as interrupted.
+    /// </summary>
+    private void FinalizeInterruptedRuns()
+    {
+        lock (dbLock)
+        {
+            var activeRunIds = new List<string>();
+            using (var cmd = conn.CreateCommand())
+            {
+                cmd.CommandText = "SELECT run_id FROM runs WHERE state IN ('Running', 'Paused', 'Preflight', 'Shutdown');";
+                using var reader = cmd.ExecuteReader();
+                while (reader.Read()) activeRunIds.Add(reader.GetString(0));
+            }
+            if (activeRunIds.Count == 0) return;
+
+            const string interruptedError = "Run was interrupted: the server stopped while it was still active.";
+            var finishedUtc = DateTimeOffset.UtcNow.ToString("O");
+            foreach (var runId in activeRunIds)
+            {
+                var elapsed = 0.0;
+                using (var maxCmd = conn.CreateCommand())
+                {
+                    // The run clock is stored on each bee and log line; use the furthest point reached. Host and
+                    // program logs carry the elapsed run time in at_seconds as well.
+                    maxCmd.CommandText = """
+                        SELECT COALESCE(MAX(progress), 0) FROM (
+                            SELECT MAX(started_at + duration_ms / 1000.0) AS progress FROM bees WHERE run_id = $1
+                            UNION ALL
+                            SELECT MAX(at_seconds) AS progress FROM logs WHERE run_id = $1
+                        );
+                        """;
+                    maxCmd.Parameters.Add(new DuckDBParameter(runId));
+                    if (maxCmd.ExecuteScalar() is double d && double.IsFinite(d)) elapsed = d;
+                }
+
+                using var cmd = conn.CreateCommand();
+                cmd.CommandText = """
+                    UPDATE runs
+                    SET state = 'Finished',
+                        finished_utc = COALESCE(finished_utc, $1),
+                        elapsed_seconds = CASE WHEN elapsed_seconds > 0 THEN elapsed_seconds ELSE $2 END,
+                        error = CASE WHEN error IS NULL OR error = '' THEN $3 ELSE error END
+                    WHERE run_id = $4;
+                    """;
+                cmd.Parameters.Add(new DuckDBParameter(finishedUtc));
+                cmd.Parameters.Add(new DuckDBParameter(elapsed));
+                cmd.Parameters.Add(new DuckDBParameter(interruptedError));
+                cmd.Parameters.Add(new DuckDBParameter(runId));
+                cmd.ExecuteNonQuery();
+            }
+            logger?.LogWarning("Finalized {Count} run(s) left active by a previous process.", activeRunIds.Count);
         }
     }
 

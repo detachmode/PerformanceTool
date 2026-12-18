@@ -174,6 +174,43 @@ public sealed class DuckDbStorageTests
     }
 
     [Fact]
+    public async Task DuckDbRunStorage_FinalizesRunsLeftRunningByACrashOnStartup()
+    {
+        var dbPath = Path.Combine(Path.GetTempPath(), $"beesharp-crash-{Guid.NewGuid():N}.duckdb");
+        try
+        {
+            var started = DateTimeOffset.UtcNow.AddMinutes(-2);
+            await using (var first = new DuckDbRunStorage(dbPath))
+            {
+                var plan = new LoadPlan { Scenarios = [new ScenarioRunConfig { ScenarioId = "http-get", Label = "HTTP GET", RatePerMinute = 60 }] };
+                first.EnqueueRunStarted("run-crashed", started, plan);
+                first.EnqueueBeeCompleted("run-crashed", new ExecutionResult(
+                    0, 0, 0.2, 400, 200, 10, null,
+                    Logs: [new RecordedLog(4.2, "Information", "Still going", null, 0)]), beeOutcome: 0, slowCalls: 0);
+                await first.FlushAsync();
+                // No FinishRunOp: the server process died while the run was active.
+            }
+
+            await using var reopened = new DuckDbRunStorage(dbPath);
+            var summary = Assert.Single(await reopened.ListRunsAsync());
+            Assert.Equal("Finished", summary.State);
+            Assert.NotNull(summary.FinishedUtc);
+            Assert.NotNull(summary.Error);
+            Assert.Contains("interrupted", summary.Error, StringComparison.OrdinalIgnoreCase);
+            Assert.Equal(4.2, summary.ElapsedSeconds, 3);
+
+            var run = await reopened.GetRunAsync("run-crashed");
+            Assert.NotNull(run);
+            Assert.Equal("Finished", run!.State);
+        }
+        finally
+        {
+            foreach (var p in new[] { dbPath, dbPath + ".wal" })
+                if (File.Exists(p)) File.Delete(p);
+        }
+    }
+
+    [Fact]
     public async Task Export_and_import_roundtrips_parquet_duckdb_and_json()
     {
         var srcDb = Path.Combine(Path.GetTempPath(), $"beesharp-src-{Guid.NewGuid():N}.duckdb");
