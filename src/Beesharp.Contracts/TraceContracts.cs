@@ -110,7 +110,24 @@ public sealed record TraceFetchDto(
     int Attempts,
     IReadOnlyList<string> SelectedFor,
     DateTimeOffset? FetchedUtc,
-    bool Truncated = false);
+    bool Truncated = false)
+{
+    /// <summary>Recorded scenario entry label or scenario ID when available.</summary>
+    public string? EntryLabel { get; init; }
+    /// <summary>Full bee duration in milliseconds, including time outside recorded spans.</summary>
+    public double? BeeDurationMs { get; init; }
+
+    /// <summary>Attach bee context from the stored run when reading the trace index.</summary>
+    public TraceFetchDto WithBee(Beesharp.Services.LoadPlan? plan, int entry, double durationMs)
+    {
+        var scenario = plan?.Scenarios.ElementAtOrDefault(entry);
+        return this with
+        {
+            EntryLabel = string.IsNullOrWhiteSpace(scenario?.Label) ? scenario?.ScenarioId : scenario.Label,
+            BeeDurationMs = durationMs
+        };
+    }
+}
 
 /// <summary>A fetched trace as stored: the fetch record and its spans.</summary>
 /// <param name="Fetch">What happened when the trace was fetched.</param>

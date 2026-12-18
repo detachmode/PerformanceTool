@@ -26,6 +26,16 @@
                 panel?.querySelector('.tx-pop-actions')?.scrollIntoView({ block: 'nearest' });
             };
             window.revealSearchHit = id => document.getElementById(id)?.scrollIntoView({block:'nearest'});
+            window.revealTraceSpan = () => {
+                const list = document.querySelector('.tx-list');
+                const row = list?.querySelector('.picked');
+                if (!row) return;
+                const head = list.querySelector('.tx-head').getBoundingClientRect();
+                const bounds = row.getBoundingClientRect();
+                const bottom = list.getBoundingClientRect().bottom;
+                if (bounds.top < head.bottom || bounds.bottom > bottom)
+                    list.scrollTop += bounds.top - head.bottom - (bottom - head.bottom - bounds.height) / 2;
+            };
             window.revealSavedTrace = () => {
                 const list = document.querySelector('.tx-results');
                 const row = list?.querySelector('[aria-pressed=true]');

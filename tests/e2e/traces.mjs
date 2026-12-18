@@ -21,7 +21,11 @@ try {
         const details = page.getByRole('region', { name: 'Span details' });
         if (width > 500) {
             await row.hover();
-            await page.getByRole('tooltip').waitFor();
+            const tooltip = page.getByRole('tooltip');
+            await tooltip.waitFor();
+            const preview = await tooltip.boundingBox();
+            const hovered = await row.boundingBox();
+            assert(preview.y >= hovered.y + hovered.height || preview.y + preview.height <= hovered.y);
             await row.click();
         } else {
             await row.tap();
@@ -46,9 +50,16 @@ try {
         await page.getByRole('button', { name: '← Back' }).click();
         await rows.first().waitFor();
         assert.equal(await rows.count(), count);
-        const saved = page.locator('.tx-entry[aria-pressed=true] code');
+        await rows.last().click();
+        await details.waitFor();
+        const picked = await rows.last().boundingBox();
+        const header = await waterfall.locator('.tx-head').boundingBox();
+        assert(picked.y >= header.y + header.height - 1);
+        assert(picked.y + picked.height <= (await details.boundingBox()).y + 1);
+        await details.getByRole('button', { name: 'Close span details' }).click();
+        const saved = page.locator('.tx-entry[aria-pressed=true]');
         if (await saved.count()) {
-            const traceId = await saved.textContent();
+            const traceId = await saved.getAttribute('title');
             const toggle = page.locator('.search-toggle');
             if (await toggle.isVisible()) await toggle.click();
             const query = page.getByRole('combobox', { name: 'Search workspace' });
@@ -62,11 +73,11 @@ try {
         if (await steps.count()) {
             const stepId = await steps.locator('option').nth(1).getAttribute('value');
             const step = rows.filter({ has: page.locator(`[data-span-bar="${stepId}"]`) });
-            const color = await step.locator('small').evaluate(el => el.style.color);
+            const color = await step.locator('small:visible').evaluate(el => el.style.color);
             await steps.selectOption({ index: 1 });
             await page.waitForURL(/branch=/);
             assert(await rows.count() < count);
-            assert.equal(await rows.first().locator('small').evaluate(el => el.style.color), color);
+            assert.equal(await rows.first().locator('small:visible').evaluate(el => el.style.color), color);
             await steps.selectOption('');
             await page.waitForURL(url => !url.searchParams.has('branch'));
             assert.equal(await rows.count(), count);

@@ -60,6 +60,8 @@ public class TraceStorageTests
         Assert.Equal(8, fetches.Count);
         Assert.Equal([0, 1, 2, 3, 4, 5, 6, 7], fetches.Select(f => f.Sequence).ToArray());
         var found = fetches[5];
+        Assert.Equal("Shop", found.EntryLabel);
+        Assert.Equal(45d, found.BeeDurationMs);
         Assert.Equal((Trace(5), TraceFetchStatus.Found, null, 2, 1), (found.TraceId, found.Status, found.Reason, found.SpanCount, found.Attempts));
         Assert.Equal(["typical GET /products/{id}"], found.SelectedFor);
         Assert.Equal(new DateTimeOffset(2026, 11, 26, 12, 0, 5, TimeSpan.Zero), found.FetchedUtc);

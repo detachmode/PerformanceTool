@@ -1656,13 +1656,15 @@ public sealed partial class DuckDbRunStorage : IRunStorage
 
     private List<TraceFetchDto> ReadTraceFetches(string runId)
     {
+        var plan = LoadRunPlanLocked(runId);
         var list = new List<TraceFetchDto>();
         using var cmd = conn.CreateCommand();
         cmd.CommandText = """
-            SELECT trace_id, sequence, status, reason, span_count, attempts, selected_for, fetched_utc, COALESCE(truncated, FALSE)
-            FROM trace_fetches
-            WHERE run_id = $1
-            ORDER BY sequence, trace_id;
+            SELECT t.trace_id, t.sequence, t.status, t.reason, t.span_count, t.attempts, t.selected_for, t.fetched_utc,
+                   COALESCE(t.truncated, FALSE), b.entry, b.duration_ms
+            FROM trace_fetches t LEFT JOIN bees b ON b.run_id = t.run_id AND b.sequence = t.sequence
+            WHERE t.run_id = $1
+            ORDER BY t.sequence, t.trace_id;
             """;
         cmd.Parameters.Add(new DuckDBParameter(runId));
         using var r = cmd.ExecuteReader();
@@ -1671,11 +1673,12 @@ public sealed partial class DuckDbRunStorage : IRunStorage
             IReadOnlyList<string> selected = !r.IsDBNull(6) && r.GetString(6) is { Length: > 0 } sj
                 ? JsonSerializer.Deserialize<List<string>>(sj, CompactJson) ?? []
                 : [];
-            list.Add(new TraceFetchDto(
+            var fetch = new TraceFetchDto(
                 r.GetString(0), r.GetInt32(1), r.GetString(2), r.IsDBNull(3) ? null : r.GetString(3), r.GetInt32(4), r.GetInt32(5),
                 selected,
                 r.IsDBNull(7) ? null : DateTimeOffset.Parse(r.GetString(7), System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.RoundtripKind),
-                r.GetBoolean(8)));
+                r.GetBoolean(8));
+            list.Add(r.IsDBNull(9) ? fetch : fetch.WithBee(plan, r.GetInt32(9), r.GetDouble(10)));
         }
         return list;
     }

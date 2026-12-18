@@ -65,27 +65,17 @@
                 @foreach (var item in visibleSaved)
                 {
                     var worst = item.SelectedFor.Select(ReasonSpeed).DefaultIfEmpty().Max();
-                    <button type="button" class="tx-entry" aria-pressed="@Aria.Bool(item.Sequence + 1 == bee)" @onclick="() => Go(run, item.Sequence + 1)">
+                    var reason = item.SelectedFor.FirstOrDefault(r => ReasonSpeed(r) == worst);
+                    <button type="button" class="tx-entry" title="@item.TraceId" aria-pressed="@Aria.Bool(item.Sequence + 1 == bee)" @onclick="() => Go(run, item.Sequence + 1)">
                         <span class="tx-entry-top">
                             <strong class="@AlertClass(worst)">B@(item.Sequence + 1)</strong>
+                            <span class="tx-scenario">@item.EntryLabel</span>
+                            <span class="tx-duration">@(item.BeeDurationMs is double duration ? Ms(duration) : "")</span>
+                        </span>
+                        <span class="tx-entry-meta">
+                            <span class="tx-entry-reasons" title="@string.Join(" · ", item.SelectedFor)">@reason</span>
                             <span class="tx-entry-spans">@item.SpanCount spans@(item.Truncated ? " · partial" : "")</span>
                         </span>
-                        @if (item.SelectedFor.Count > 0)
-                        {
-                            <span class="tx-entry-reasons" title="@string.Join(" · ", item.SelectedFor)">
-                                @for (var i = 0; i < item.SelectedFor.Count; i++)
-                                {
-                                    var reason = item.SelectedFor[i];
-                                    if (i > 0) { <text> · </text> }
-                                    if (AlertClass(ReasonSpeed(reason)) is { } alert)
-                                    {
-                                        <b class="@alert">@reason</b>
-                                    }
-                                    else { @reason }
-                                }
-                            </span>
-                        }
-                        <code title="@item.TraceId">@item.TraceId</code>
                     </button>
                 }
                 @if (visibleSaved.Count == 0) { <p class="muted tx-rail-empty">No stored traces match this filter.</p> }
@@ -119,6 +109,7 @@
             {
                 <div class="tx-who">
                     <strong>B@(bee)</strong>
+                    <strong class="tx-scenario" title="@ScenarioName">@ScenarioName</strong>
                     <span>@rows.Count @(rows.Count == 1 ? "span" : "spans")</span>
                     <span>@Ms(end - start)</span>
                     @if (trace.SelectedFor.Contains("on demand"))
@@ -164,13 +155,13 @@
                 <div class="tx-banner muted" role="status">@(message ?? trace.Note)</div>
             }
             <div class="tx-stage">
-                <div class="tx-list" @onmouseleave="ClearHover">
+                <div class="tx-list" @onscroll="ClearHover" @onmouseleave="ClearHover">
                     <div class="tx-row tx-head muted">
-                        <span class="tx-head-name">
-                            <span>B@(bee) · @rows.Count @(rows.Count == 1 ? "span" : "spans")</span>
-                        </span>
+                        <span>Operation</span>
+                        <span class="tx-service">Service</span>
                         <span class="tx-axis">@Ms(start)<span>@Ms(end)</span></span>
-                        <span>Duration</span>
+                        <span class="tx-time">Duration</span>
+                        <span class="tx-self" title="Time outside child spans">Self</span>
                     </div>
                     @foreach (var s in rows)
                     {
@@ -180,7 +171,7 @@
                         var childAlert = childWorst > SpanSpeed.Fast && childWorst > ownSpeed ? childWorst : SpanSpeed.Fast;
                         var childAlertCss = childAlert == SpanSpeed.Failed ? "has-fail" : childAlert == SpanSpeed.Slow ? "has-slow" : "";
                         var childAlertTip = childAlert == SpanSpeed.Failed ? "Contains a failed child span" : childAlert == SpanSpeed.Slow ? "Contains a slow child span" : null;
-                        <div class="tx-row tx-item @(selected == s ? "picked" : "")"
+                        <div data-span-row="@s.SpanId" class="tx-row tx-item @(TraceTree.IsStep(s) ? "tx-step" : "") @(selected == s ? "picked" : "")"
                              role="button"
                              tabindex="0"
                              aria-label="@(childAlertTip == null ? Tip(s) : $"{Tip(s)} · {childAlertTip}")"
@@ -190,9 +181,11 @@
                              @onmousemove="e => OnHoverMove(s, e)"
                              @onmouseleave="() => OnLeave(s)">
                             <div class="tx-name" style="--depth:@Math.Min(8, s.Depth - minDepth)">
-                                <span class="tx-label"><small style="color:@ServiceColor(s)">@s.Service</small><span>@TracePercentiles.Operation(s)</span></span>
+                                <span class="tx-label">@TracePercentiles.Operation(s)</span>
+                                <small class="tx-inline-service" style="color:@ServiceColor(s)">@s.Service</small>
                             </div>
-                            <span class="tx-track"><i data-span-bar="@s.SpanId" class="@childAlertCss" style="@Bar(s)" title="@childAlertTip"></i></span>
+                            <small class="tx-service" style="color:@ServiceColor(s)">@s.Service</small>
+                            <span class="tx-track"><i data-span-bar="@s.SpanId" class="@childAlertCss" style="@Bar(s)"></i></span>
                             <span class="tx-time">
                                 @if (ownSpeed is SpanSpeed.Slow or SpanSpeed.Failed)
                                 {
@@ -200,6 +193,7 @@
                                 }
                                 @Ms(s.DurationMs)
                             </span>
+                            <span class="tx-self">@Ms(s.SelfMs)</span>
                         </div>
                     }
                 </div>
@@ -251,9 +245,13 @@
         if (kindFilter == TraceKindFilter.Slow && !HasSlow(item)) return false;
         var q = filter.Trim();
         return q.Length == 0 || $"B{item.Sequence + 1}".Contains(q, StringComparison.OrdinalIgnoreCase)
+            || item.EntryLabel?.Contains(q, StringComparison.OrdinalIgnoreCase) == true
             || item.TraceId.Contains(q, StringComparison.OrdinalIgnoreCase)
             || item.SelectedFor.Any(reason => reason.Contains(q, StringComparison.OrdinalIgnoreCase));
     }
+
+    private string? ScenarioName => stored.FirstOrDefault(t => t.Sequence + 1 == bee)?.EntryLabel
+        ?? trace?.Spans.FirstOrDefault(s => s.Attributes?.ContainsKey("beesharp.scenario.id") == true)?.Attributes?["beesharp.scenario.id"];
 
     private double start, end;
     private List<StoredRunSummary> runs = [];
@@ -345,8 +343,15 @@
     protected override Task OnParametersSetAsync() => LoadAsync();
 
     private (string? Run, int Bee, string Filter, TraceKindFilter Kind)? revealed;
+    private object? revealedPin;
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
+        if (!busy && pin != null && revealedPin != pin)
+        {
+            revealedPin = pin;
+            try { await JS.InvokeVoidAsync("revealTraceSpan"); }
+            catch (JSDisconnectedException) { }
+        }
         if (busy || stored.Count == 0 || revealed == (run, bee, filter, kindFilter)) return;
         revealed = (run, bee, filter, kindFilter);
         try { await JS.InvokeVoidAsync("revealSavedTrace"); }
@@ -524,12 +529,12 @@
             try
             {
                 var safeId = s.SpanId.Replace("\\", "\\\\").Replace("\"", "\\\"");
-                var rect = await JS.InvokeAsync<double[]?>("beesharpPhone.rect", ct, $"[data-span-bar=\"{safeId}\"]");
+                var rect = await JS.InvokeAsync<double[]?>("beesharpPhone.rect", ct, $"[data-span-row=\"{safeId}\"]");
                 if (rect is { Length: >= 6 } && rect[0] > 0 && rect[1] > 0 && rect[4] > rect[2])
                 {
                     viewportW = rect[0];
                     viewportH = rect[1];
-                    popAnchorX = (rect[2] + rect[4]) / 2.0;
+                    popAnchorX = hoverX;
                     popBarTop = rect[3];
                     popBarBottom = rect[5];
                     popHasBar = true;

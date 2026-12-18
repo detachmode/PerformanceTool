@@ -453,7 +453,9 @@ public sealed class InMemoryRunStorage : IRunStorage
         lock (sync)
         {
             IReadOnlyList<TraceFetchDto> result = runs.FirstOrDefault(x => x.RunId == runId) is { } bucket
-                ? bucket.Traces.Values.Select(t => t.Fetch).OrderBy(f => f.Sequence).ThenBy(f => f.TraceId, StringComparer.Ordinal).ToList()
+                ? bucket.Traces.Values.Select(t => bucket.Bees.TryGetValue(t.Fetch.Sequence, out var bee)
+                    ? t.Fetch.WithBee(bucket.Plan, bee.Entry, bee.DurationMs)
+                    : t.Fetch).OrderBy(f => f.Sequence).ThenBy(f => f.TraceId, StringComparer.Ordinal).ToList()
                 : [];
             return Task.FromResult(result);
         }

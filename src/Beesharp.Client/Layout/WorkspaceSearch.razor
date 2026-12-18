@@ -68,7 +68,7 @@
     private string Applied => Filter.Page?.Value ?? "";
     private string Placeholder => Filter.Page?.Label switch
     {
-        "saved traces" => "Search bees, trace IDs, reasons…",
+        "saved traces" => "Search scenarios, bees, trace IDs…",
         null or "runs" => "Search bees, traces, runs…",
         var label => $"Search {label}, bees, traces…"
     };

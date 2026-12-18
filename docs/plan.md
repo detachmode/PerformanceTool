@@ -8,6 +8,8 @@ Until the user is happy with the UI/UX, we build **UI drafts only, with fake dat
 work). The drafts are now the main pages of the Blazor WebAssembly client (`/`, `/editor`), driven by `FakeRunSource`; they are published to GitHub Pages. Iterate draft → screenshot → user feedback.
 
 ## Agent queue
+
+- **Done (2026-12-18)** Search traces by scenario, compare bee and span timing, and keep selected spans visible ([0102](brain/0102-trace-context.md)).
 - **Done (2026-12-18)** Copy links to a run, filtered scenario, bee, calls, logs, runtime data or trace with a pinned span ([0101](brain/0101-run-links.md)).
 - **Done (2026-12-17)** Shared buttons and pickers, header search for bees and trace IDs across runs, and page filters ([0100](brain/0100-workspace-search.md)). Trace details show all attributes inline ([0099](brain/0099-trace-percentiles.md)).
 - **Done (2026-12-17)** Jump to endpoint percentile examples and compare the selected trace branch with the original ([0099](brain/0099-trace-percentiles.md)).
