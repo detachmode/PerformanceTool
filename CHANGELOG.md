@@ -2,6 +2,14 @@
 
 All notable changes to Beesharp are documented here.
 
+## v0.3.14 — 2026-12-18
+
+### Shareable run links and scenario results
+
+- Added **Copy link** for runs, filtered scenarios, individual bees, calls, logs, runtime data and traces. Trace links can reopen a focused branch and a pinned span.
+- Scenario cards now use one font size for fast, slow and failed percentages. Outcomes with no bees disappear and the remaining values share the row equally.
+- DuckDB recovers interrupted runs on startup. Run history refreshes when switching runs.
+
 ## v0.3.13 — 2026-12-17
 
 ### Full-viewport traces workbench
