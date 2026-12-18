@@ -480,10 +480,12 @@
     private string? runDialogEnv;
     private int runDialogDuration = 30;
     private bool disposed, wasRunning;
+    private string observedRunId = "";
 
     protected override async Task OnInitializedAsync()
     {
         wasRunning = Sim.HasActiveRun;
+        observedRunId = ApiRun.CurrentRunId;
         Sim.Changed += OnChanged;
         DataMode.Changed += OnModeChanged;
         Envs.Changed += OnChanged;
@@ -519,7 +521,12 @@
         if (disposed) return;
         var finished = wasRunning && !Sim.HasActiveRun;
         wasRunning = Sim.HasActiveRun;
-        if (finished) { OnModeChanged(); return; }
+        // Also refresh when the displayed run switches without this page seeing an active run: a fast
+        // run that started and finished between polls, an import, or a run finished in another tab.
+        var runId = ApiRun.CurrentRunId;
+        var runChanged = !string.Equals(observedRunId, runId, StringComparison.Ordinal);
+        observedRunId = runId;
+        if (finished || runChanged) { OnModeChanged(); return; }
         try { _ = InvokeAsync(StateHasChanged); }
         catch (ObjectDisposedException) { }
     }
