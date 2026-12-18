@@ -272,6 +272,8 @@
 
     // ---------- the address ----------
 
+    [SupplyParameterFromQuery(Name = "run")] public string? LinkedRun { get; set; }
+
     protected override void OnParametersSet()
     {
         var fromUrl = LogFilter.FromQuery(QScenario, QStep, QBee, QLevel, QBees, QSearch);
@@ -280,7 +282,7 @@
         if (!initialized)
         {
             initialized = true;
-            var hasQuery = !fromUrl.IsEmpty;
+            var hasQuery = !fromUrl.IsEmpty || LinkedRun is not null;
             filter = hasQuery ? fromUrl : Links.Last;
             runKey = CurrentRunKey();
             if (!hasQuery && !filter.IsEmpty) Nav.NavigateTo(filter.Href(), replace: true);

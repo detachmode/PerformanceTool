@@ -1166,6 +1166,11 @@ html.phone .ed-sheet .sheet-body { display: flex; flex-direction: column; min-he
 .btn.wrap-on { color: #181b1f; background: #cdd0db; }
 .btn.wrap-on:hover:not(:disabled) { color: #181b1f; background: #e3e4ec; }
 .btn.copy-ok { border-color: var(--good); color: var(--good); background: rgba(52, 211, 153, 0.12); }
+.copy-caption { display: none; }
+@media (min-width: 1100px) {
+    html:not(.phone) .top .btn.icon-toggle:has(.copy-caption) { width: auto; gap: .4rem; padding-inline: .6rem; }
+    .top .copy-caption { display: inline; }
+}
 .btn.icon-toggle { display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 28px; padding: 0; flex: none; }
 
 .cs-ed { display: flex; position: relative; height: 420px; min-height: 220px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--input); overflow: hidden; }

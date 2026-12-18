@@ -1,0 +1,15 @@
+@page "/runs/{RunId}/{*Path}"
+@inject NavigationManager Nav
+
+<div class="dr-note">Invalid run link. <a href="">Go to Runs</a></div>
+
+@code {
+    [Parameter] public string RunId { get; set; } = "";
+    [Parameter] public string? Path { get; set; }
+
+    protected override void OnParametersSet()
+    {
+        if (RunLink.Resolve(RunId, Path, new Uri(Nav.Uri).Query) is { } target)
+            Nav.NavigateTo(target, replace: true);
+    }
+}

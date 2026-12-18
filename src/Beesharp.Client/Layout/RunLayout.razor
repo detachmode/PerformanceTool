@@ -1,5 +1,52 @@
 @layout MainLayout
 @inherits LayoutComponentBase
+@implements IDisposable
+@inject ApiRunSource Api
+@inject DataModeState Mode
 
-<RunNavigation />
-@Body
+@if (loading)
+{
+    <div class="dr-note" role="status">Opening run…</div>
+}
+else if (unavailable)
+{
+    <div class="dr-note" role="alert">Could not open run @Run. <a href="">Go to Runs</a></div>
+}
+else
+{
+    <RunNavigation />
+    @Body
+}
+
+@code {
+    [SupplyParameterFromQuery(Name = "run")] public string? Run { get; set; }
+    private CancellationTokenSource? pending;
+    private string? requested;
+    private bool loading, unavailable;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (Run == requested) return;
+        requested = Run;
+        Dispose();
+        loading = unavailable = false;
+        if (Run is null) return;
+        if (!RunLink.ValidId(Run)) { unavailable = true; return; }
+        var id = Run;
+        pending = new();
+        var ct = pending.Token;
+        loading = true;
+        Mode.SetFakeMode(false, persist: false);
+        await Api.OpenLinkedRunAsync(id, ct);
+        if (ct.IsCancellationRequested) return;
+        loading = false;
+        unavailable = Api.CurrentRunId != id;
+    }
+
+    public void Dispose()
+    {
+        pending?.Cancel();
+        pending?.Dispose();
+        pending = null;
+    }
+}

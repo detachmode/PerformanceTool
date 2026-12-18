@@ -1,11 +1,18 @@
 @page "/traces"
 @layout MainLayout
+@using Microsoft.AspNetCore.Components.Sections
 @implements IDisposable
 @inject HttpClient Http
 @inject ApiRunSource ApiRun
 @inject NavigationManager Nav
 @inject IJSRuntime JS
 
+<SectionContent SectionName="trace-link">
+    @if (!busy && run is not null)
+    {
+        <CopyButton Title="Copy link" Caption="Copy link" GetText="ShareTrace" />
+    }
+</SectionContent>
 <PageTitle>Downstream traces · Beesharp</PageTitle>
 <section class="tx tnum @(railCollapsed ? "rail-off" : "") @(pin != null ? "has-pin" : "")" aria-label="Downstream traces">
     <PageFilter Label="saved traces" @bind-Value="filter" />
@@ -228,6 +235,8 @@
     [SupplyParameterFromQuery(Name = "branch")] public string? Branch { get; set; }
     [SupplyParameterFromQuery(Name = "span")] public string? Span { get; set; }
     [SupplyParameterFromQuery(Name = "traceId")] public string? TraceId { get; set; }
+    [SupplyParameterFromQuery(Name = "q")] public string? Search { get; set; }
+    [SupplyParameterFromQuery(Name = "show")] public string? Show { get; set; }
     private string? run, message;
     private int bee, minDepth;
     private enum TraceKindFilter { All, Failed, Slow }
@@ -344,6 +353,19 @@
         catch (JSDisconnectedException) { }
     }
 
+    private string ShareTrace()
+    {
+        var path = TraceLink.Href(run!, null, null);
+        if (selected is not null && trace is not null)
+        {
+            path = TraceLink.Href(run!, null, Branch, pin is null ? null : selected.SpanId)
+                + "&traceId=" + Uri.EscapeDataString(trace.TraceId);
+        }
+        if (!string.IsNullOrEmpty(filter)) path += "&q=" + Uri.EscapeDataString(filter);
+        if (kindFilter != TraceKindFilter.All) path += "&show=" + kindFilter.ToString().ToLowerInvariant();
+        return Nav.ToAbsoluteUri(RunLink.Share(run!, path)!).AbsoluteUri;
+    }
+
     private async Task LoadAsync()
     {
         Dispose();
@@ -369,7 +391,11 @@
             var path = $"api/runs/{Uri.EscapeDataString(id)}/traces";
             if (run != id || !indexReady)
             {
-                if (run != id) { filter = ""; kindFilter = TraceKindFilter.All; }
+                if (run != id)
+                {
+                    filter = Search ?? "";
+                    kindFilter = Show switch { "failed" => TraceKindFilter.Failed, "slow" => TraceKindFilter.Slow, _ => TraceKindFilter.All };
+                }
                 run = id;
                 stored = [];
                 indexReady = false;
@@ -414,7 +440,7 @@
             }
             selected = rows.FirstOrDefault(s => s.SpanId == Span) ?? rows[0];
             LayoutRows();
-            if (jump != null && selected.SpanId == Span)
+            if (selected.SpanId == Span)
             {
                 comparison = jump;
                 pin = new object();

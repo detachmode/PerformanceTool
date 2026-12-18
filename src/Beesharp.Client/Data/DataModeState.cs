@@ -35,12 +35,12 @@ public sealed class DataModeState(IJSRuntime js, bool initialFakeMode = true)
 
     public void Toggle() => SetFakeMode(!IsFakeMode);
 
-    public void SetFakeMode(bool fake)
+    public void SetFakeMode(bool fake, bool persist = true)
     {
         if (IsFakeMode == fake) return;
         IsFakeMode = fake;
         Changed?.Invoke();
-        _ = PersistAsync(fake);
+        if (persist) _ = PersistAsync(fake);
     }
 
     private async Task PersistAsync(bool fake)

@@ -1,0 +1,41 @@
+@using Microsoft.AspNetCore.Components.Sections
+@inject NavigationManager Nav
+@inject ApiRunSource Api
+@inject DataModeState Mode
+@implements IDisposable
+
+@if (Nav.ToBaseRelativePath(Nav.Uri).Split('?', '#')[0] == "traces")
+{
+    <SectionOutlet SectionName="trace-link" />
+}
+else if (!Mode.IsFakeMode && Link() is not null)
+{
+    <CopyButton Title="Copy link" Caption="Copy link" GetText="() => Link() ?? string.Empty" />
+}
+
+@code {
+    private string? Link() => RunLink.Share(Api.CurrentRunId, Nav.ToBaseRelativePath(Nav.Uri)) is { } path
+        ? Nav.ToAbsoluteUri(path).AbsoluteUri : null;
+
+    protected override void OnInitialized()
+    {
+        Nav.LocationChanged += Moved;
+        Api.Changed += Changed;
+        Mode.Changed += Changed;
+    }
+    private void Moved(object? sender, LocationChangedEventArgs e) => Changed();
+    private (string Uri, string Id, bool Fake)? last;
+    private void Changed()
+    {
+        var next = (Nav.Uri, Api.CurrentRunId, Mode.IsFakeMode);
+        if (last == next) return;
+        last = next;
+        StateHasChanged();
+    }
+    public void Dispose()
+    {
+        Nav.LocationChanged -= Moved;
+        Api.Changed -= Changed;
+        Mode.Changed -= Changed;
+    }
+}

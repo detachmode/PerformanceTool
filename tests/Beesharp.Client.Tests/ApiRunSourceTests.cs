@@ -348,6 +348,34 @@ public sealed class ApiRunSourceTests
     }
 
     [Fact]
+    public async Task Shared_links_read_only_matching_snapshots_and_never_load_the_server()
+    {
+        var catalog = new ScenarioCatalog([new HttpGetScenario()]);
+        var plan = new LoadPlan { Scenarios = [ScenarioRunConfig.CreateFor(catalog.Find("http-get")!)] };
+        var past = new LiveRunStatusDto("past", "Finished", 30, DateTimeOffset.UtcNow, plan,
+            [new LiveScenarioViewDto(7, 7, 0, 0, 0, 0, 0)], [], -1, 12, "Memory", null);
+        var writes = 0;
+        using var handler = new StubHttpHandler(req =>
+        {
+            if (req.Method != HttpMethod.Get) Interlocked.Increment(ref writes);
+            return req.RequestUri!.AbsolutePath switch
+            {
+                "/api/runs/past/snapshot" => StubHttpHandler.JsonResponse(past),
+                "/api/runs/mismatch/snapshot" => StubHttpHandler.JsonResponse(past with { RunId = "wrong" }),
+                _ => new HttpResponseMessage(HttpStatusCode.NotFound)
+            };
+        });
+        using var http = new HttpClient(handler) { BaseAddress = new Uri("https://beesharp.test/") };
+        using var source = new ApiRunSource(http, catalog, new ApiEnvironmentSource(http));
+        await source.OpenLinkedRunAsync("past", CancellationToken.None);
+        Assert.True(source.Current.IsHistorical);
+        await source.OpenLinkedRunAsync("missing", CancellationToken.None);
+        await source.OpenLinkedRunAsync("mismatch", CancellationToken.None);
+        Assert.Equal("past", source.CurrentRunId);
+        Assert.Equal(0, writes);
+    }
+
+    [Fact]
     public async Task Live_refresh_cannot_replace_history_and_return_resumes_the_active_run()
     {
         var catalog = new ScenarioCatalog([new HttpGetScenario()]);

@@ -507,18 +507,30 @@ public sealed class ApiRunSource : IRunSource
         catch { return null; }
     }
 
-    public async Task LoadStoredRunAsync(string targetRunId, CancellationToken ct = default)
+    // A shared URL must never invoke the legacy server-wide load operation.
+    public async Task OpenLinkedRunAsync(string id, CancellationToken ct)
+    {
+        if (CurrentRunId == id && (IsViewingHistory || IsRunning)) return;
+        if (CurrentRunId.Length == 0 && !IsViewingHistory) await RefreshAsync();
+        if (!ct.IsCancellationRequested && !(CurrentRunId == id && IsRunning))
+            await ReadSnapshotAsync(id, ct, allowLegacyLoad: false);
+    }
+
+    public Task LoadStoredRunAsync(string targetRunId, CancellationToken ct = default) =>
+        ReadSnapshotAsync(targetRunId, ct, allowLegacyLoad: true);
+
+    private async Task ReadSnapshotAsync(string targetRunId, CancellationToken ct, bool allowLegacyLoad)
     {
         try
         {
             var encoded = Uri.EscapeDataString(targetRunId);
             var resp = await http.GetAsync($"api/runs/{encoded}/snapshot", ct);
-            if (!resp.IsSuccessStatusCode && resp.StatusCode is System.Net.HttpStatusCode.NotFound or System.Net.HttpStatusCode.MethodNotAllowed)
+            if (allowLegacyLoad && !resp.IsSuccessStatusCode && resp.StatusCode is System.Net.HttpStatusCode.NotFound or System.Net.HttpStatusCode.MethodNotAllowed)
                 resp = await http.PostAsync($"api/runs/{encoded}/load", null, ct);
             if (resp.IsSuccessStatusCode)
             {
                 var dto = await resp.Content.ReadFromJsonAsync<LiveRunStatusDto>(JsonOpts, ct);
-                if (dto is not null && dto.RunId == targetRunId)
+                if (!ct.IsCancellationRequested && dto is not null && dto.RunId == targetRunId)
                 {
                     StopPolling();
                     IsViewingHistory = true;

@@ -21,6 +21,7 @@
             <button type="button" class="icon-btn hamburger" aria-label="Workspace menu" aria-expanded="@Aria.Bool(menuOpen)" @onclick="() => menuOpen = !menuOpen">☰</button>
             <Breadcrumbs RunMenuOpen="modeMenuOpen" ModeCss="@ModeBtnCss()" OnToggleRunMenu="ToggleModeMenuAsync" />
             <ActiveRun />
+            <CopyRunLink />
             <WorkspaceSearch />
             @if (Asst.Available)
             {
@@ -66,6 +67,7 @@
         <button type="button" class="icon-btn workspace-toggle" aria-label="Workspace menu" aria-expanded="@Aria.Bool(menuOpen)" @onclick="() => menuOpen = !menuOpen">☰</button>
         <Breadcrumbs RunMenuOpen="modeMenuOpen" ModeCss="@ModeBtnCss()" OnToggleRunMenu="ToggleModeMenuAsync" RunMenu="@(Phone.IsCompact ? null : ModeMenu)" />
         <ActiveRun />
+        <CopyRunLink />
         <WorkspaceSearch />
         <div class="top-desktop">
             <BuildStamp />
@@ -244,6 +246,7 @@
     {
         if (DataMode.IsFakeMode != fake) DataMode.Toggle();
         if (!fake) ApiRun.ReturnToLive();
+        if (HasRunQuery) Nav.NavigateTo("overview");
         modeMenuOpen = false;
         if (!fake && !Sim.IsRunning)
             storedRuns = await ApiRun.ListRunsAsync(200);
@@ -275,13 +278,15 @@
         finally { openingRecent = false; }
     }
 
+    private bool HasRunQuery => System.Web.HttpUtility.ParseQueryString(new Uri(Nav.Uri).Query)["run"] is not null;
+
     private async Task PickRunAsync(string runId)
     {
         modeMenuOpen = false;
         await Asst.CloseIfMobileAsync();
         await ApiRun.LoadStoredRunAsync(runId);
         var path = Nav.ToBaseRelativePath(Nav.Uri).Split('?', '#')[0].Trim('/').ToLowerInvariant();
-        if (path is not ("overview" or "calls" or "logs" or "environment"))
+        if (HasRunQuery || path is not ("overview" or "calls" or "logs" or "environment"))
             Nav.NavigateTo("overview");
     }
 
@@ -339,7 +344,6 @@
         if (firstRender)
         {
             await Settings.LoadAsync();
-            await DataMode.LoadAsync();
             await ScriptApi.SyncCatalogAsync();
             try
             {
