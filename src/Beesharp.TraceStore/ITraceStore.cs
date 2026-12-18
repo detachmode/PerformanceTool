@@ -74,6 +74,7 @@ public sealed class TraceStoreFactory(Func<HttpMessageHandler>? handlerFactory =
     public ITraceStore Create(TraceStoreSettings settings) => settings.Kind switch
     {
         TraceStoreKinds.Jaeger => new JaegerTraceStore(settings, handlerFactory?.Invoke()),
+        TraceStoreKinds.Aspire => new AspireTraceStore(settings, handlerFactory?.Invoke()),
         _ => throw new NotSupportedException($"Trace store kind '{settings.Kind}' is not supported; supported: {string.Join(", ", TraceStoreKinds.Supported)}."),
     };
 }

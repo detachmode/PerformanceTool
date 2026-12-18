@@ -382,7 +382,7 @@ public static class TraceAnalytics
     // Hotspots
     // ---------------------------------------------------------------------------------------------------------------------------------
 
-    private readonly record struct SpanKey(string Service, string Name);
+    private readonly record struct SpanKey(string Service, string Kind, string Operation, string Destination);
 
     private sealed class CallProfile
     {
@@ -394,9 +394,20 @@ public static class TraceAnalytics
         public double DurationMs => Classified.Call.DurationMs;
     }
 
+    private sealed class EndpointBucketComparer : IEqualityComparer<(string Endpoint, int Entry, int Step)>
+    {
+        public static readonly EndpointBucketComparer Instance = new();
+        public bool Equals((string Endpoint, int Entry, int Step) x, (string Endpoint, int Entry, int Step) y) =>
+            StringComparer.OrdinalIgnoreCase.Equals(x.Endpoint, y.Endpoint) && x.Entry == y.Entry && x.Step == y.Step;
+        public int GetHashCode((string Endpoint, int Entry, int Step) obj) =>
+            HashCode.Combine(StringComparer.OrdinalIgnoreCase.GetHashCode(obj.Endpoint), obj.Entry, obj.Step);
+    }
+
     /// <summary>
-    /// For each endpoint: of the slow calls that have a fetched trace, the span (service + name) with the largest self time per call, how many slow calls each
-    /// span explains, its typical self time and share of the call, example trace IDs, compared with the same span in the endpoint's typical calls.
+    /// For each endpoint (split by scenario entry and step when multiple contexts share an endpoint or <see cref="HotspotsQuery.ByStep"/> is set):
+    /// of the slow calls that have a fetched trace, the span (service + normalized operation + destination) with the largest self time per call,
+    /// how many slow calls each span explains, its typical self time and share of the call, example trace IDs, compared with the same span in
+    /// the bucket's typical calls.
     /// A call's spans are those below its own span (the child spans of the call's span ID, so it works whether or not Beesharp's own spans were exported);
     /// time no service span covers becomes the pseudo span <see cref="OutsideService"/>.
     /// </summary>
@@ -405,9 +416,17 @@ public static class TraceAnalytics
     /// <param name="spans">The stored spans of all fetched traces.</param>
     /// <param name="fetches">The run's fetch records.</param>
     /// <param name="query">Filters and limits.</param>
-    /// <returns>The hotspots per endpoint and the coverage of the fetch.</returns>
+    /// <param name="resolveScenarioName">Optional callback resolving a human-readable scenario label from a 0-based entry index.</param>
+    /// <param name="resolveStepName">Optional callback resolving a human-readable step name from <c>(entry, step)</c>.</param>
+    /// <returns>The hotspots per endpoint (or per scenario/step/endpoint) and the coverage of the fetch.</returns>
     public static HotspotsResultDto BuildHotspots(
-        string runId, IReadOnlyList<CallFact> calls, IReadOnlyList<TraceSpanDto> spans, IReadOnlyList<TraceFetchDto> fetches, HotspotsQuery query)
+        string runId,
+        IReadOnlyList<CallFact> calls,
+        IReadOnlyList<TraceSpanDto> spans,
+        IReadOnlyList<TraceFetchDto> fetches,
+        HotspotsQuery query,
+        Func<int, string?>? resolveScenarioName = null,
+        Func<int, int, string?>? resolveStepName = null)
     {
         var coverage = fetches.Count == 0 ? TraceFetchSummaryDto.NotConfigured : TraceFetchSummaryDto.From(fetches);
         if (spans.Count == 0)
@@ -418,6 +437,9 @@ public static class TraceAnalytics
             return new HotspotsResultDto(runId, coverage, 0, [], note);
         }
 
+        if (query.Entries is { Count: 0 })
+            return new HotspotsResultDto(runId, coverage, 0, [], "No scenario matched the filter.");
+
         var classified = CallAnalytics.Classify(calls);
         var traces = new Dictionary<string, TraceIndex>(StringComparer.Ordinal);
         foreach (var group in spans.GroupBy(s => s.TraceId, StringComparer.Ordinal))
@@ -427,30 +449,49 @@ public static class TraceAnalytics
         foreach (var cc in classified)
         {
             var c = cc.Call;
+            if (query.Entry is { } entryFilter && c.Entry != entryFilter) continue;
+            if (query.Entries is not null && !query.Entries.Contains(c.Entry)) continue;
+            if (query.Step is { } stepFilter && c.Step != stepFilter) continue;
             if (c.Error is not null || string.IsNullOrEmpty(c.TraceId) || string.IsNullOrEmpty(c.SpanId) || c.DurationMs <= 0) continue;
             if (!traces.TryGetValue(c.TraceId, out var index)) continue;
             profiles.Add(Profile(cc, index));
         }
 
-        var summaries = CallAnalytics.BuildEndpoints(calls).Endpoints
-            .GroupBy(e => e.Endpoint, StringComparer.OrdinalIgnoreCase)
-            .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+        var byStepSummaries = new Dictionary<(string Endpoint, int Entry, int Step), CallEndpointSummaryDto>(EndpointBucketComparer.Instance);
+        foreach (var entryId in profiles.Select(p => p.Classified.Call.Entry).Distinct())
+        {
+            foreach (var epSummary in CallAnalytics.BuildEndpoints(
+                         calls, entry: entryId, step: query.Step, byStep: true, resolveStepName: resolveStepName).Endpoints)
+                byStepSummaries.TryAdd((epSummary.Endpoint, entryId, epSummary.Step ?? 0), epSummary);
+        }
 
         var epFilter = query.Endpoint?.Trim() ?? "";
         var endpoints = new List<EndpointHotspotsDto>();
-        foreach (var group in profiles.GroupBy(p => p.Classified.Endpoint, StringComparer.OrdinalIgnoreCase))
+        var grouped = profiles.GroupBy(p => (p.Classified.Endpoint, p.Classified.Call.Entry, p.Classified.Call.Step), EndpointBucketComparer.Instance);
+        var multiContextEndpoints = profiles
+            .GroupBy(p => p.Classified.Endpoint, StringComparer.OrdinalIgnoreCase)
+            .Where(g => g.Select(p => (p.Classified.Call.Entry, p.Classified.Call.Step)).Distinct().Count() > 1)
+            .Select(g => g.Key)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var group in grouped)
         {
-            if (epFilter.Length > 0 && !group.Key.Contains(epFilter, StringComparison.OrdinalIgnoreCase)) continue;
+            var (ep, grpEntry, grpStep) = group.Key;
+            if (epFilter.Length > 0 && !ep.Contains(epFilter, StringComparison.OrdinalIgnoreCase)) continue;
             var slow = group.Where(p => p.Classified.IsSlow).ToList();
             var typical = group.Where(p => !p.Classified.IsSlow).ToList();
             if (query.SlowOnly && slow.Count == 0) continue;
 
-            summaries.TryGetValue(group.Key, out var summary);
+            byStepSummaries.TryGetValue(group.Key, out var summary);
             var basisSlow = slow.Count > 0;
             var analysed = basisSlow ? slow : typical;
             var hotspots = Aggregate(analysed, basisSlow ? typical : null, query.Top);
+            var includeContext = query.ByStep || query.Entry is not null || query.Entries is not null || query.Step is not null
+                || multiContextEndpoints.Contains(ep);
+            var scenarioName = includeContext ? resolveScenarioName?.Invoke(grpEntry) : null;
+            var stepName = includeContext ? (summary?.StepName ?? resolveStepName?.Invoke(grpEntry, grpStep)) : null;
             endpoints.Add(new EndpointHotspotsDto(
-                group.Key,
+                ep,
                 summary?.TotalCount ?? group.Count(),
                 summary?.SlowCount ?? 0,
                 slow.Count,
@@ -459,7 +500,11 @@ public static class TraceAnalytics
                 summary?.SlowThresholdMs,
                 basisSlow ? Median(slow.Select(p => p.DurationMs).ToList()) : null,
                 basisSlow ? "slow" : "typical",
-                hotspots));
+                hotspots,
+                includeContext ? grpEntry : null,
+                scenarioName,
+                includeContext ? grpStep : null,
+                stepName));
         }
 
         var ordered = endpoints
@@ -467,6 +512,8 @@ public static class TraceAnalytics
             .ThenByDescending(e => e.SlowCalls)
             .ThenByDescending(e => e.TypicalMs)
             .ThenBy(e => e.Endpoint, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(e => e.Entry ?? -1)
+            .ThenBy(e => e.Step ?? -1)
             .ToList();
         var limit = Math.Clamp(query.Limit, 1, 1000);
         string? hint = null;
@@ -489,7 +536,11 @@ public static class TraceAnalytics
         {
             var node = stack.Pop();
             if (!seen.Add(node)) continue;
-            var key = new SpanKey(node.Span.Service, node.Span.Name);
+            var key = new SpanKey(
+                node.Span.Service,
+                node.Span.Kind ?? "",
+                TracePercentiles.Operation(node.Span.Name, node.Span.Attributes),
+                TracePercentiles.Destination(node.Span.Attributes));
             self[key] = self.GetValueOrDefault(key) + node.SelfMs;
             if (!example.TryGetValue(key, out var best) || node.SelfMs > best.Self) example[key] = (node.Span, node.SelfMs);
             foreach (var child in node.Children) stack.Push(child);
@@ -497,10 +548,15 @@ public static class TraceAnalytics
 
         var covered = roots.Count == 0 ? 0 : UnionMs(roots.Select(r => (r.Span.StartUnixNanos, r.Span.EndUnixNanos)), long.MinValue, long.MaxValue);
         var outside = Math.Max(0, call.DurationMs - Math.Min(call.DurationMs, covered));
-        var outsideKey = new SpanKey(OutsideService, OutsideName);
+        var outsideKey = new SpanKey(OutsideService, "", OutsideName, "");
         if (outside > 0) self[outsideKey] = outside;
 
-        var top = self.OrderByDescending(kv => kv.Value).ThenBy(kv => kv.Key.Service, StringComparer.Ordinal).ThenBy(kv => kv.Key.Name, StringComparer.Ordinal).First();
+        var top = self
+            .OrderByDescending(kv => kv.Value)
+            .ThenBy(kv => kv.Key.Service, StringComparer.Ordinal)
+            .ThenBy(kv => kv.Key.Operation, StringComparer.Ordinal)
+            .ThenBy(kv => kv.Key.Destination, StringComparer.Ordinal)
+            .First();
         return new CallProfile
         {
             Classified = cc,
@@ -527,7 +583,7 @@ public static class TraceAnalytics
             var medianSelf = Median(selfs);
             result.Add(new HotspotDto(
                 byKey.Key.Service,
-                byKey.Key.Name,
+                byKey.Key.Operation,
                 members.Count,
                 members.Count / (double)analysed.Count,
                 medianSelf,

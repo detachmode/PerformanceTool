@@ -140,3 +140,4 @@ What follows from it: limits, things to keep in mind, follow-up work.
 | [0100](0100-workspace-search.md) | Header search across runs and shared workspace controls | Implemented |
 | [0101](0101-run-links.md) | Share run views, selected bees and pinned trace spans | Implemented |
 | [0102](0102-trace-context.md) | Scenario and timing context in the trace browser | Implemented |
+| [0103](0103-scoped-trace-comparison-and-hotspots.md) | Scoped trace comparison, hotspots and trace selection by scenario, step and enclosing call | Accepted |

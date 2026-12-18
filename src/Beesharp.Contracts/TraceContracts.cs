@@ -112,6 +112,8 @@ public sealed record TraceFetchDto(
     DateTimeOffset? FetchedUtc,
     bool Truncated = false)
 {
+    /// <summary>Optional zero-based scenario entry index of the bee that owns this trace.</summary>
+    public int? Entry { get; init; }
     /// <summary>Recorded scenario entry label or scenario ID when available.</summary>
     public string? EntryLabel { get; init; }
     /// <summary>Full bee duration in milliseconds, including time outside recorded spans.</summary>
@@ -123,6 +125,7 @@ public sealed record TraceFetchDto(
         var scenario = plan?.Scenarios.ElementAtOrDefault(entry);
         return this with
         {
+            Entry = entry,
             EntryLabel = string.IsNullOrWhiteSpace(scenario?.Label) ? scenario?.ScenarioId : scenario.Label,
             BeeDurationMs = durationMs
         };
@@ -269,7 +272,21 @@ public sealed record TraceViewQuery(string Key, int? Call = null, int MaxSpans =
 /// <param name="SlowOnly">Only endpoints that have slow calls with a fetched trace.</param>
 /// <param name="Limit">Maximum number of endpoints.</param>
 /// <param name="Top">Maximum number of hotspots per endpoint.</param>
-public sealed record HotspotsQuery(string? Endpoint = null, bool SlowOnly = false, int Limit = 10, int Top = 5);
+/// <param name="Entry">Optional 0-based scenario entry index filter.</param>
+/// <param name="Entries">Optional set of allowed 0-based scenario entry indices.</param>
+/// <param name="Step">Optional 0-based step index filter.</param>
+/// <param name="ByStep">When <see langword="true"/>, always split endpoints by (scenario entry, step).</param>
+/// <param name="Scenario">Optional scenario ID or display label filter (resolved to entry indices by storage/bundle readers).</param>
+public sealed record HotspotsQuery(
+    string? Endpoint = null,
+    bool SlowOnly = false,
+    int Limit = 10,
+    int Top = 5,
+    int? Entry = null,
+    IReadOnlySet<int>? Entries = null,
+    int? Step = null,
+    bool ByStep = false,
+    string? Scenario = null);
 
 /// <summary>One hotspot of an endpoint: the span (service + name) that took the largest share of the time of some of its slow calls.</summary>
 /// <param name="Service">The service of the span (<c>(outside services)</c> for time no service span accounts for: network, queueing, client side).</param>
@@ -296,10 +313,10 @@ public sealed record HotspotDto(
     IReadOnlyDictionary<string, string>? ExampleAttributes,
     bool IsOutside = false);
 
-/// <summary>The hotspots of one endpoint.</summary>
+/// <summary>The hotspots of one endpoint (or one scenario entry + step + endpoint bucket).</summary>
 /// <param name="Endpoint">The normalized endpoint (e.g. <c>GET /products/{id}</c>).</param>
-/// <param name="TotalCalls">Calls of the endpoint in the run.</param>
-/// <param name="SlowCalls">Slow calls of the endpoint in the run.</param>
+/// <param name="TotalCalls">Calls of the endpoint in the run (or bucket).</param>
+/// <param name="SlowCalls">Slow calls of the endpoint in the run (or bucket).</param>
 /// <param name="SlowCallsWithTrace">Slow calls whose trace was fetched (the ones analysed with <c>slow</c> basis).</param>
 /// <param name="TypicalCallsWithTrace">Typical (not slow, not failed) calls whose trace was fetched: the baseline.</param>
 /// <param name="TypicalMs">Typical (median) call duration of the endpoint.</param>
@@ -307,6 +324,10 @@ public sealed record HotspotDto(
 /// <param name="SlowMedianMs">Median duration of the analysed slow calls.</param>
 /// <param name="Basis"><c>slow</c>: the hotspots explain the slow calls; <c>typical</c>: the endpoint has no slow call with a trace, so they show where its typical calls spend their time.</param>
 /// <param name="Hotspots">The hotspots, the one explaining most calls first.</param>
+/// <param name="Entry">Zero-based scenario entry index when scoped to one entry.</param>
+/// <param name="Scenario">Display label or scenario ID of <paramref name="Entry"/> when resolved.</param>
+/// <param name="Step">Zero-based step index when scoped to one step.</param>
+/// <param name="StepName">Step display name of <paramref name="Step"/> when resolved.</param>
 public sealed record EndpointHotspotsDto(
     string Endpoint,
     int TotalCalls,
@@ -317,7 +338,11 @@ public sealed record EndpointHotspotsDto(
     double? SlowThresholdMs,
     double? SlowMedianMs,
     string Basis,
-    IReadOnlyList<HotspotDto> Hotspots);
+    IReadOnlyList<HotspotDto> Hotspots,
+    int? Entry = null,
+    string? Scenario = null,
+    int? Step = null,
+    string? StepName = null);
 
 /// <summary>Where the time of the slow calls went, per endpoint: <c>GET /api/runs/{runId}/hotspots</c> and <c>beesharp runs hotspots</c>.</summary>
 /// <param name="RunId">The run.</param>

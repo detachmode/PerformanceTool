@@ -977,7 +977,8 @@ public sealed class RunManager(
         DateTimeOffset.UtcNow,
         (res.Calls ?? []).Select((c, i) => new TraceCallObservation(
             string.IsNullOrWhiteSpace(c.Endpoint) ? EndpointNormalizer.NormalizeCallName(c.Name) : c.Endpoint,
-            c.DurationMs, callSlow is not null && i < callSlow.Length && callSlow[i], c.Error is not null)).ToList());
+            c.DurationMs, callSlow is not null && i < callSlow.Length && callSlow[i], c.Error is not null, res.Entry, c.Step)).ToList(),
+        res.Entry);
 
     private (int SlowCalls, byte RatioCode, ExecutionResult Persisted, bool[]? CallSlow) EvaluateCallsLocked(ExecutionResult res)
     {

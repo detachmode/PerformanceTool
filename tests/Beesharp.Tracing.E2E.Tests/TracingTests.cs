@@ -9,7 +9,8 @@ namespace Beesharp.Tracing.E2E.Tests;
 /// The tracing example end to end (brain 0063, 0064): a real Beesharp loads the "Shop journey" preset against real shop-api and
 /// payment-api processes. Nothing here depends on random behaviour (slow queries, payment failures): those only add checks when they happen.
 /// </summary>
-public sealed partial class TracingTests(TracingStack stack, ITestOutputHelper output) : IClassFixture<TracingStack>
+[Collection(TracingCollection.Name)]
+public sealed partial class TracingTests(TracingStack stack, ITestOutputHelper output)
 {
     [GeneratedRegex("^[0-9a-f]{32}$")] private static partial Regex TraceIdPattern();
     [GeneratedRegex("^[0-9a-f]{16}$")] private static partial Regex SpanIdPattern();

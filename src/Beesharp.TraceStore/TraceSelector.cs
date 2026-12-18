@@ -5,7 +5,9 @@ namespace Beesharp.Services.TraceStore;
 /// <param name="DurationMs">The call's duration.</param>
 /// <param name="IsSlow">Whether the run's slow rule judged the call slow.</param>
 /// <param name="Failed">Whether the call failed.</param>
-public sealed record TraceCallObservation(string Endpoint, double DurationMs, bool IsSlow, bool Failed);
+/// <param name="Entry">Zero-based scenario entry index.</param>
+/// <param name="Step">Zero-based step index.</param>
+public sealed record TraceCallObservation(string Endpoint, double DurationMs, bool IsSlow, bool Failed, int Entry = 0, int Step = 0);
 
 /// <summary>A finished bee, as the selection sees it.</summary>
 /// <param name="TraceId">The bee's trace ID; a bee without one (tracing off) is ignored.</param>
@@ -13,7 +15,8 @@ public sealed record TraceCallObservation(string Endpoint, double DurationMs, bo
 /// <param name="Failed">Whether the bee failed (not: was canceled by a stop).</param>
 /// <param name="EndedUtc">When the bee ended.</param>
 /// <param name="Calls">The bee's calls.</param>
-public sealed record TraceBeeObservation(string? TraceId, int Sequence, bool Failed, DateTimeOffset EndedUtc, IReadOnlyList<TraceCallObservation> Calls);
+/// <param name="Entry">Zero-based scenario entry index.</param>
+public sealed record TraceBeeObservation(string? TraceId, int Sequence, bool Failed, DateTimeOffset EndedUtc, IReadOnlyList<TraceCallObservation> Calls, int Entry = 0);
 
 /// <summary>A trace chosen for fetching and why.</summary>
 /// <param name="TraceId">The trace ID.</param>
@@ -30,6 +33,7 @@ public sealed record TraceCandidate(string TraceId, int Sequence, DateTimeOffset
 public sealed class TraceSelector
 {
     private sealed record Entry(string TraceId, int Sequence, DateTimeOffset EndedUtc, double DurationMs);
+    private readonly record struct BucketKey(int Entry, int Step, string Endpoint);
 
     private sealed class EndpointState
     {
@@ -42,7 +46,7 @@ public sealed class TraceSelector
     private readonly Random random;
     private readonly Lock sync = new();
     private readonly List<Entry> failed = [];
-    private readonly Dictionary<string, EndpointState> endpoints = new(StringComparer.Ordinal);
+    private readonly Dictionary<BucketKey, EndpointState> endpoints = [];
     private readonly int sampleSize;
 
     /// <summary>Creates a selector.</summary>
@@ -68,10 +72,11 @@ public sealed class TraceSelector
             foreach (var call in bee.Calls)
             {
                 if (call.Failed) continue;
-                if (!endpoints.TryGetValue(call.Endpoint, out var state))
+                var key = new BucketKey(call.Entry, call.Step, call.Endpoint);
+                if (!endpoints.TryGetValue(key, out var state))
                 {
                     if (endpoints.Count >= options.MaxEndpoints) continue;
-                    endpoints[call.Endpoint] = state = new EndpointState();
+                    endpoints[key] = state = new EndpointState();
                 }
                 var entry = new Entry(bee.TraceId, bee.Sequence, bee.EndedUtc, call.DurationMs);
                 if (call.IsSlow)
@@ -121,15 +126,38 @@ public sealed class TraceSelector
 
             foreach (var entry in failed) Add(entry, "failed");
 
-            var names = endpoints.Keys.Order(StringComparer.Ordinal).ToList();
+            var keys = endpoints.Keys
+                .OrderBy(k => k.Endpoint, StringComparer.Ordinal)
+                .ThenBy(k => k.Entry)
+                .ThenBy(k => k.Step)
+                .ToList();
             for (var rank = 0; rank < options.SlowestPerEndpoint; rank++)
-                foreach (var name in names)
-                    if (rank < endpoints[name].Slowest.Count) Add(endpoints[name].Slowest[rank], "slowest " + name);
+                foreach (var key in keys)
+                    if (rank < endpoints[key].Slowest.Count) Add(endpoints[key].Slowest[rank], "slowest " + key.Endpoint);
 
-            var typical = names.ToDictionary(n => n, n => final || endpoints[n].Sample.Count >= options.TypicalMinSample ? NearestToMedian(endpoints[n].Sample) : []);
+            var typical = keys.ToDictionary(k => k, k => final || endpoints[k].Sample.Count >= options.TypicalMinSample ? NearestToMedian(endpoints[k].Sample) : []);
+            var typicalSelected = new HashSet<string>(StringComparer.Ordinal);
+            var typicalCovered = keys.ToDictionary(k => k, _ => 0);
             for (var rank = 0; rank < options.TypicalPerEndpoint; rank++)
-                foreach (var name in names)
-                    if (rank < typical[name].Count) Add(typical[name][rank], "typical " + name);
+            {
+                foreach (var key in keys)
+                {
+                    if (typicalCovered[key] >= options.TypicalPerEndpoint) continue;
+                    if (rank >= typical[key].Count) continue;
+
+                    // Reuse a typical bee trace already selected for another step of the same scenario when it also covers this bucket.
+                    var existing = endpoints[key].Sample.FirstOrDefault(e =>
+                        typicalSelected.Contains(e.TraceId)
+                        && (!byTrace.TryGetValue(e.TraceId, out var cur) || !cur.Reasons.Contains("typical " + key.Endpoint)));
+                    var pick = existing ?? typical[key].FirstOrDefault(e =>
+                        !byTrace.TryGetValue(e.TraceId, out var cur) || !cur.Reasons.Contains("typical " + key.Endpoint));
+                    if (pick is null) continue;
+
+                    Add(pick, "typical " + key.Endpoint);
+                    typicalSelected.Add(pick.TraceId);
+                    typicalCovered[key]++;
+                }
+            }
 
             return order.Take(Math.Max(0, options.MaxTraces))
                 .Select(id => new TraceCandidate(id, byTrace[id].Entry.Sequence, byTrace[id].Entry.EndedUtc, byTrace[id].Reasons))

@@ -198,7 +198,10 @@ public sealed partial class TracingStack : IAsyncLifetime
         while (!await done())
         {
             // A process that died will never answer: say so right away instead of waiting for the timeout.
-            var dead = resourceStates.Where(r => r.Value is "Exited" or "Finished" or "FailedToStart").Select(r => $"{r.Key} ({r.Value})").ToList();
+            // Aspire 17 adds internal build resources (__dotnet-project-build) that finish normally; only our services matter here.
+            var dead = resourceStates
+                .Where(r => (r.Key is "beesharp" or "shop-api" or "payment-api") && (r.Value is "Exited" or "Finished" or "FailedToStart"))
+                .Select(r => $"{r.Key} ({r.Value})").ToList();
             if (dead.Count > 0) throw new InvalidOperationException($"While waiting until {what}: {string.Join(", ", dead)} is not running any more.");
             if (DateTime.UtcNow > deadline) throw new TimeoutException($"Timed out after {timeout.TotalSeconds:0} s waiting until {what}.");
             await Task.Delay(300);

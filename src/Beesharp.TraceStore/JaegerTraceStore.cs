@@ -101,7 +101,7 @@ public sealed class JaegerTraceStore : ITraceStore, IDisposable
                 error = (code, err.TryGetProperty("message", out var m) && m.ValueKind == JsonValueKind.String ? m.GetString() ?? "" : "error");
                 return null;
             }
-            if (!root.TryGetProperty("result", out var result) || !result.TryGetProperty("resourceSpans", out var resourceSpans) || resourceSpans.ValueKind != JsonValueKind.Array)
+            if (!TryGetResourceSpans(root, out var resourceSpans))
                 continue;
 
             spans ??= [];
@@ -119,6 +119,20 @@ public sealed class JaegerTraceStore : ITraceStore, IDisposable
             }
         }
         return spans;
+    }
+
+    private static bool TryGetResourceSpans(JsonElement root, out JsonElement resourceSpans)
+    {
+        if (root.TryGetProperty("result", out var result) && result.ValueKind == JsonValueKind.Object
+            && result.TryGetProperty("resourceSpans", out resourceSpans) && resourceSpans.ValueKind == JsonValueKind.Array)
+            return true;
+        if (root.TryGetProperty("data", out var data) && data.ValueKind == JsonValueKind.Object
+            && data.TryGetProperty("resourceSpans", out resourceSpans) && resourceSpans.ValueKind == JsonValueKind.Array)
+            return true;
+        if (root.TryGetProperty("resourceSpans", out resourceSpans) && resourceSpans.ValueKind == JsonValueKind.Array)
+            return true;
+        resourceSpans = default;
+        return false;
     }
 
     private static string ServiceName(JsonElement resource)

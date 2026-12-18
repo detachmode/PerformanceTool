@@ -10,7 +10,7 @@
 <SectionContent SectionName="trace-link">
     @if (!busy && run is not null)
     {
-        <CopyButton Title="Copy link" Caption="Copy link" GetText="ShareTrace" />
+        <ShareLinkButton GetText="ShareTrace" />
     }
 </SectionContent>
 <PageTitle>Downstream traces · Beesharp</PageTitle>
@@ -29,13 +29,26 @@
             </label>
             @if (run != null && stored.Count > 0)
             {
-                var slowCount = stored.Count(HasSlow);
-                var failCount = stored.Count(HasFailed);
+                var scoped = entryFilter is { } ef ? stored.Where(t => t.Entry == ef).ToList() : stored;
+                var slowCount = scoped.Count(HasSlow);
+                var failCount = scoped.Count(HasFailed);
                 <div class="tx-rail-meta">
+                    @if (scenarioLabels.Count > 1)
+                    {
+                        <label for="tx-scn-filter" class="visually-hidden">Scenario</label>
+                        <select id="tx-scn-filter" class="tx-scn-select" value="@(entryFilter?.ToString() ?? "")" @onchange="OnScenarioChanged">
+                            <option value="">All scenarios</option>
+                            @for (var i = 0; i < scenarioLabels.Count; i++)
+                            {
+                                var idx = i;
+                                <option value="@idx">@scenarioLabels[idx]</option>
+                            }
+                        </select>
+                    }
                     <div class="tx-chips" role="group" aria-label="Filter saved traces">
                         <button type="button" class="yt-chip @(kindFilter == TraceKindFilter.All ? "on" : "")"
                                 aria-pressed="@Aria.Bool(kindFilter == TraceKindFilter.All)"
-                                @onclick="() => kindFilter = TraceKindFilter.All">All <b>@stored.Count</b></button>
+                                @onclick="() => kindFilter = TraceKindFilter.All">All <b>@scoped.Count</b></button>
                         @if (failCount > 0)
                         {
                             <button type="button" class="yt-chip tx-chip-bad @(kindFilter == TraceKindFilter.Failed ? "on" : "")"
@@ -89,6 +102,10 @@
             </div>
         }
     </aside>
+    @if (!railCollapsed)
+    {
+        <SidebarResizer CssVar="--tx-rail-w" Side="left" Min="220" Max="600" MinMain="360" SidebarSelector=".tx-rail" Label="Resize saved traces sidebar" VarClass="sb-tx-left" />
+    }
 
     <div class="tx-work">
         <div class="tx-bar tx-controls">
@@ -204,7 +221,7 @@
                                        Spans="trace.Spans" Close="() => pin = null"
                                        Copy="() => CopySpanAsync(selected)" Copied="@(copiedSpanId == selected.SpanId)"
                                        Focus="@(selected.SpanId == Branch ? default : EventCallback.Factory.Create(this, () => FocusBranch(selected.SpanId)))">
-                            <SpanBenchmarks Trace="trace" Span="selected" Bee="bee" Branch="@Branch" Previous="comparison" Jump="JumpToExample" />
+                            <SpanBenchmarks Trace="trace" Span="selected" Bee="bee" Branch="@Branch" ScenarioLabels="scenarioLabels" Previous="comparison" Jump="JumpToExample" />
                         </SpanInspector>
                     </div>
                 }
@@ -241,6 +258,7 @@
     private static bool HasSlow(TraceFetchDto item) => item.SelectedFor.Any(r => ReasonSpeed(r) == SpanSpeed.Slow);
     private bool Matches(TraceFetchDto item)
     {
+        if (entryFilter is { } ef && item.Entry != ef) return false;
         if (kindFilter == TraceKindFilter.Failed && !HasFailed(item)) return false;
         if (kindFilter == TraceKindFilter.Slow && !HasSlow(item)) return false;
         var q = filter.Trim();
@@ -252,6 +270,19 @@
 
     private string? ScenarioName => stored.FirstOrDefault(t => t.Sequence + 1 == bee)?.EntryLabel
         ?? trace?.Spans.FirstOrDefault(s => s.Attributes?.ContainsKey("beesharp.scenario.id") == true)?.Attributes?["beesharp.scenario.id"];
+
+    private int? entryFilter;
+    private IReadOnlyList<string> scenarioLabels = [];
+
+    private void OnScenarioChanged(ChangeEventArgs e)
+    {
+        var raw = e.Value?.ToString();
+        entryFilter = int.TryParse(raw, out var idx) ? idx : null;
+        if (kindFilter == TraceKindFilter.Failed && !stored.Any(t => (entryFilter is null || t.Entry == entryFilter) && HasFailed(t)))
+            kindFilter = TraceKindFilter.All;
+        else if (kindFilter == TraceKindFilter.Slow && !stored.Any(t => (entryFilter is null || t.Entry == entryFilter) && HasSlow(t)))
+            kindFilter = TraceKindFilter.All;
+    }
 
     private double start, end;
     private List<StoredRunSummary> runs = [];
@@ -342,7 +373,7 @@
     }
     protected override Task OnParametersSetAsync() => LoadAsync();
 
-    private (string? Run, int Bee, string Filter, TraceKindFilter Kind)? revealed;
+    private (string? Run, int Bee, string Filter, TraceKindFilter Kind, int? Entry)? revealed;
     private object? revealedPin;
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
@@ -352,8 +383,8 @@
             try { await JS.InvokeVoidAsync("revealTraceSpan"); }
             catch (JSDisconnectedException) { }
         }
-        if (busy || stored.Count == 0 || revealed == (run, bee, filter, kindFilter)) return;
-        revealed = (run, bee, filter, kindFilter);
+        if (busy || stored.Count == 0 || revealed == (run, bee, filter, kindFilter, entryFilter)) return;
+        revealed = (run, bee, filter, kindFilter, entryFilter);
         try { await JS.InvokeVoidAsync("revealSavedTrace"); }
         catch (JSDisconnectedException) { }
     }
@@ -400,6 +431,8 @@
                 {
                     filter = Search ?? "";
                     kindFilter = Show switch { "failed" => TraceKindFilter.Failed, "slow" => TraceKindFilter.Slow, _ => TraceKindFilter.All };
+                    entryFilter = null;
+                    scenarioLabels = [];
                 }
                 run = id;
                 stored = [];
@@ -407,6 +440,14 @@
                 var index = await Http.GetFromJsonAsync<List<TraceFetchDto>>(path, ct);
                 ct.ThrowIfCancellationRequested();
                 stored = index ?? [];
+                try
+                {
+                    var summary = await ApiRun.GetRunSummaryAsync(id);
+                    ct.ThrowIfCancellationRequested();
+                    scenarioLabels = summary?.Entries.OrderBy(e => e.Entry).Select(e => e.Label).ToArray() ?? [];
+                }
+                catch (OperationCanceledException) { throw; }
+                catch { scenarioLabels = []; }
                 indexReady = true;
             }
             bee = BeeNumber ?? (stored.FirstOrDefault()?.Sequence + 1 ?? 1);

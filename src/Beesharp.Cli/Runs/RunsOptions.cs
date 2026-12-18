@@ -52,7 +52,17 @@ public sealed record RunsCompareOptions(string FileA, string FileB, bool Json, s
 public sealed record RunsTraceOptions(string File, string Key, int? Call, int MaxSpans, bool Json, string? Url = null);
 
 /// <summary><c>runs hotspots</c>.</summary>
-public sealed record RunsHotspotsOptions(string File, string? Endpoint, bool SlowOnly, int Limit, bool Json, string? Url = null);
+public sealed record RunsHotspotsOptions(
+    string File,
+    string? Endpoint,
+    bool SlowOnly,
+    int Limit,
+    bool Json,
+    string? Url = null,
+    int? Entry = null,
+    string? Scenario = null,
+    int? Step = null,
+    bool ByStep = false);
 
 public sealed record RunsOptions(
     RunsListOptions? List = null,
@@ -253,18 +263,23 @@ internal static class RunsArguments
         beesharp runs hotspots - where the time of slow calls went, per endpoint
 
         Usage:
-          beesharp runs hotspots <file|runId|latest|prev> [--endpoint <ep>] [--slow] [--limit <n>] [--url <url>] [--json]
+          beesharp runs hotspots <file|runId|latest|prev> [--entry <n>] [--scenario <id>] [--step <n>] [--by-step] [--endpoint <ep>] [--slow] [--limit <n>] [--url <url>] [--json]
 
         Options:
           --url <url>      Query a running Beesharp server (also uses BEESHARP_URL if target is not a local file).
+          --entry <n>      Only scenario entry <n> (1-based).
+          --scenario <id>  Only scenario entries matching scenario ID or label (case-insensitive).
+          --step <n>       Only calls from step <n> (1-based).
+          --by-step        Always split endpoints by (scenario entry, step).
           --endpoint <ep>  Only endpoints containing <ep>.
           --slow           Only endpoints that have slow calls with a fetched trace.
           --limit <n>      Show at most <n> endpoints (1 to 100, default 10); each shows its top 5 hotspots.
           --json           Print untruncated JSON to stdout.
           -h, --help       Show this help text.
 
-        For each endpoint's slow calls: the span (service + name) with the largest self time per call, how many slow calls it explains, its typical self time and share of
-        the call, example trace IDs for "runs trace", and the same span's time in the endpoint's typical calls as the baseline. Needs traces fetched into the run.
+        For each endpoint's slow calls (separated by scenario and step whenever multiple contexts share an endpoint): the span (service + operation) with the largest self time
+        per call, how many slow calls it explains, its typical self time and share of the call, example trace IDs for "runs trace", and the same span's time in the bucket's
+        typical calls as the baseline. Needs traces fetched into the run.
         """;
 
     public static ParsedArguments Parse(IReadOnlyList<string> args)
@@ -588,12 +603,28 @@ internal static class RunsArguments
 
     private static ParsedArguments ParseHotspots(IReadOnlyList<string> args)
     {
-        var scan = Scan(args, startIndex: 2, HotspotsUsage, valueOptions: ["--url", "--endpoint", "--limit"], boolFlags: ["--slow"]);
+        var scan = Scan(args, startIndex: 2, HotspotsUsage, valueOptions: ["--url", "--entry", "--scenario", "--step", "--endpoint", "--limit"], boolFlags: ["--slow", "--by-step"]);
         if (scan.HelpText is not null) return new(CliCommand.RunsSubcommandHelp, HelpText: scan.HelpText);
         if (scan.Error is not null) return Invalid(scan.Error);
         if (scan.Positionals.Count == 0) return Invalid("Missing <file> argument for 'runs hotspots'.");
         if (scan.Positionals.Count > 1) return Invalid($"Unexpected argument '{scan.Positionals[1]}'.");
         if (!TryExtractUrl(scan, out var url, out var urlErr)) return Invalid(urlErr!);
+
+        int? entry = null;
+        if (scan.TryGetLast("--entry", out var entryRaw))
+        {
+            if (!TryParseOneBasedInt(entryRaw, out var entryNum))
+                return Invalid($"--entry must be a whole number of 1 or more (1-based), not '{entryRaw}'.");
+            entry = entryNum - 1;
+        }
+
+        int? step = null;
+        if (scan.TryGetLast("--step", out var stepRaw))
+        {
+            if (!TryParseOneBasedInt(stepRaw, out var stepNum))
+                return Invalid($"--step must be a whole number of 1 or more (1-based), not '{stepRaw}'.");
+            step = stepNum - 1;
+        }
 
         var limit = 10;
         if (scan.TryGetLast("--limit", out var limitRaw))
@@ -604,8 +635,18 @@ internal static class RunsArguments
         }
 
         scan.TryGetLast("--endpoint", out var endpoint);
+        scan.TryGetLast("--scenario", out var scenario);
         return new(CliCommand.RunsHotspots, Runs: new RunsOptions(Hotspots: new RunsHotspotsOptions(
-            scan.Positionals[0], string.IsNullOrWhiteSpace(endpoint) ? null : endpoint.Trim(), scan.HasFlag("--slow"), limit, scan.Json, url)));
+            scan.Positionals[0],
+            string.IsNullOrWhiteSpace(endpoint) ? null : endpoint.Trim(),
+            scan.HasFlag("--slow"),
+            limit,
+            scan.Json,
+            url,
+            entry,
+            string.IsNullOrWhiteSpace(scenario) ? null : scenario.Trim(),
+            step,
+            scan.HasFlag("--by-step"))));
     }
 
     private static bool TryExtractUrl(ScanResult scan, out string? url, out string? error)

@@ -1,5 +1,5 @@
-// One-click interactive .NET Aspire 17 AppHost for local development and demoing:
-// starts Jaeger v2 (container), payment-api, shop-api, and Beesharp together, all reachable on LAN.
+// One-click interactive .NET Aspire AppHost for local development and demoing:
+// starts payment-api, shop-api, and Beesharp together using Aspire's built-in OTLP collector & Telemetry API (no Docker/Jaeger needed).
 using System.Net;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
@@ -40,19 +40,19 @@ Directory.CreateDirectory(scripts);
 Directory.CreateDirectory(presets);
 Directory.CreateDirectory(environments);
 
-// Seed default environments (Local Jaeger works out of the box; the others are sample environments for UI testing).
+// Seed default environments (Local Aspire works out of the box; the others are sample environments for UI testing).
 void SeedEnv(string fileName, string json)
 {
     var path = Path.Combine(environments, fileName);
     if (!File.Exists(path)) File.WriteAllText(path, json);
 }
 
-SeedEnv("local-jaeger.json", """
+SeedEnv("local-aspire.json", """
     {
-      "name": "Local Jaeger",
+      "name": "Local Aspire",
       "variables": [
-        { "key": "TraceStore.Kind", "value": "jaeger" },
-        { "key": "TraceStore.Url", "value": "http://localhost:16687" }
+        { "key": "TraceStore.Kind", "value": "aspire" },
+        { "key": "TraceStore.Url", "value": "http://localhost:18888" }
       ]
     }
     """);
@@ -93,31 +93,6 @@ SeedEnv("dev-sandbox.json", """
 // so pressing Play in Beesharp works immediately out of the box.
 const string shopApiLocalUrl = "http://localhost:5292";
 
-// Jaeger v2 in default all-in-one memory mode (0.0.0.0:16687 for LAN UI, 4319 for OTLP HTTP).
-var jaeger = builder.AddContainer("jaeger", "jaegertracing/jaeger", "2.23.0")
-    .WithContainerRuntimeArgs("-p", "0.0.0.0:16687:16686")
-    .WithHttpEndpoint(targetPort: 16686, name: "ui")
-    .WithHttpEndpoint(port: 4319, targetPort: 4318, name: "otlp-http", isProxied: false)
-    .WithEndpoint(port: 4317, targetPort: 4317, name: "otlp-grpc", isProxied: false)
-    .WithExternalHttpEndpoints()
-    .WithUrls(ctx =>
-    {
-        foreach (var u in ctx.Urls)
-        {
-            if (u.Endpoint?.EndpointName == "ui")
-            {
-                u.Url = $"http://{lanIp}:16687";
-                u.DisplayText = "Jaeger UI";
-            }
-            else if (u.Url.Contains("localhost", StringComparison.OrdinalIgnoreCase))
-            {
-                u.Url = u.Url.Replace("localhost", lanIp, StringComparison.OrdinalIgnoreCase);
-            }
-        }
-    });
-
-var otlpHttp = jaeger.GetEndpoint("otlp-http");
-
 var shopApiProject = Path.GetFullPath(Path.Combine(builder.AppHostDirectory, "..", "shop-api", "ShopApi.csproj"));
 var beesharpProject = Path.GetFullPath(Path.Combine(builder.AppHostDirectory, "..", "beesharp-host", "Beesharp.Tracing.Host.csproj"));
 
@@ -130,10 +105,7 @@ var payment = builder.AddDotnetProject("payment-api", shopApiProject)
             u.Url = u.Url.Replace("localhost", lanIp, StringComparison.OrdinalIgnoreCase);
     })
     .WithEnvironment("ASPNETCORE_URLS", "http://0.0.0.0:5293")
-    .WithEnvironment("OTEL_SERVICE_NAME", "payment-api")
-    .WithEnvironment("OTEL_EXPORTER_OTLP_ENDPOINT", otlpHttp)
-    .WithEnvironment("OTEL_EXPORTER_OTLP_PROTOCOL", "http/protobuf")
-    .WaitFor(jaeger);
+    .WithEnvironment("OTEL_SERVICE_NAME", "payment-api");
 
 var shop = builder.AddDotnetProject("shop-api", shopApiProject)
     .WithHttpEndpoint(port: 5292, targetPort: 5292, name: "http", isProxied: false)
@@ -146,8 +118,6 @@ var shop = builder.AddDotnetProject("shop-api", shopApiProject)
     .WithEnvironment("ASPNETCORE_URLS", "http://0.0.0.0:5292")
     .WithEnvironment("PaymentUrl", payment.GetEndpoint("http"))
     .WithEnvironment("OTEL_SERVICE_NAME", "shop-api")
-    .WithEnvironment("OTEL_EXPORTER_OTLP_ENDPOINT", otlpHttp)
-    .WithEnvironment("OTEL_EXPORTER_OTLP_PROTOCOL", "http/protobuf")
     .WaitFor(payment);
 
 builder.AddDotnetProject("beesharp", beesharpProject)
@@ -165,14 +135,12 @@ builder.AddDotnetProject("beesharp", beesharpProject)
     .WithEnvironment("Presets__Directory", presets)
     .WithEnvironment("Environments__Directory", environments)
     .WithEnvironment("Storage__DuckDbPath", Path.Combine(dataDirectory, "beesharp.duckdb"))
-    .WithEnvironment("Plan__DefaultEnvironment", "Local Jaeger")
+    .WithEnvironment("Plan__DefaultEnvironment", "Local Aspire")
     .WithEnvironment("ShopApiUrl", shopApiLocalUrl)
     .WithEnvironment("ASPNETCORE_ENVIRONMENT", "Development")
     .WithEnvironment("URLS", "https://0.0.0.0:7050")
     .WithEnvironment("OTEL_SERVICE_NAME", "beesharp")
-    .WithEnvironment("OTEL_EXPORTER_OTLP_ENDPOINT", otlpHttp)
-    .WithEnvironment("OTEL_EXPORTER_OTLP_PROTOCOL", "http/protobuf")
-    .WithEnvironment("Tracing__TraceUrlTemplate", $"http://{lanIp}:16687/trace/{{traceId}}")
+    .WithEnvironment("Tracing__TraceUrlTemplate", $"http://{lanIp}:18888/traces/detail/{{traceId}}")
     .WaitFor(shop);
 
 builder.Build().Run();

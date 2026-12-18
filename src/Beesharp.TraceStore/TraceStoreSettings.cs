@@ -84,8 +84,11 @@ public static class TraceStoreKinds
     /// <summary>Jaeger v2 (<c>GET /api/v3/traces/{traceId}</c>).</summary>
     public const string Jaeger = "jaeger";
 
-    /// <summary>The supported kinds (Elastic is planned behind the same <see cref="ITraceStore"/>).</summary>
-    public static readonly IReadOnlyList<string> Supported = [Jaeger];
+    /// <summary>.NET Aspire Dashboard Telemetry API (<c>GET /api/telemetry/traces/{traceId}</c>).</summary>
+    public const string Aspire = "aspire";
+
+    /// <summary>The supported kinds.</summary>
+    public static readonly IReadOnlyList<string> Supported = [Jaeger, Aspire];
 }
 
 /// <summary>The outcome of reading the trace store settings of an environment.</summary>

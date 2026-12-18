@@ -789,11 +789,12 @@ internal sealed class DuckDbBundleQueries
     public HotspotsResultDto GetHotspots(RunsHotspotsOptions options)
     {
         var meta = ReadRunMetadata();
-        var query = new HotspotsQuery(options.Endpoint, options.SlowOnly, options.Limit);
+        var scenarioEntries = string.IsNullOrWhiteSpace(options.Scenario) ? null : CallAnalytics.ResolveScenarioEntries(meta.Plan, options.Scenario);
+        var query = new HotspotsQuery(options.Endpoint, options.SlowOnly, options.Limit, 5, options.Entry, scenarioEntries, options.Step, options.ByStep, options.Scenario);
         var fetches = LoadTraceFetches(meta.RunId);
-        if (fetches.Count == 0) return TraceAnalytics.BuildHotspots(meta.RunId, [], [], fetches, query);
+        if (fetches.Count == 0) return TraceAnalytics.BuildHotspots(meta.RunId, [], [], fetches, query, e => EntryLabel(meta.Plan, e), (e, s) => StepName(meta.Steps, e, s));
         var facts = availableTables.Contains("calls") ? LoadCallFacts(meta) : [];
-        return TraceAnalytics.BuildHotspots(meta.RunId, facts, LoadTraceSpans(meta.RunId, null), fetches, query);
+        return TraceAnalytics.BuildHotspots(meta.RunId, facts, LoadTraceSpans(meta.RunId, null), fetches, query, e => EntryLabel(meta.Plan, e), (e, s) => StepName(meta.Steps, e, s));
     }
 
     private int? SequenceOfTraceId(string runId, string traceId)

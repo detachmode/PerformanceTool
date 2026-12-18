@@ -110,4 +110,48 @@ public class TraceSelectorTests
         Assert.True(chosen.Count <= options.MaxFailed + 5 * (options.SlowestPerEndpoint + options.TypicalPerEndpoint));   // only 5 endpoints are tracked at all
         Assert.DoesNotContain(chosen, c => c.TraceId == TraceId(0));
     }
+
+    [Fact]
+    public void Shared_endpoint_across_scenarios_keeps_separate_slowest_and_typical_traces()
+    {
+        var selector = new TraceSelector(Options());
+        // Scenario 0 has slow calls and normal calls; Scenario 1 has faster normal calls on the same URL.
+        selector.Observe(new TraceBeeObservation(TraceId(1), 1, false, DateTimeOffset.UtcNow, [new("GET /orders/{id}", 900, true, false, Entry: 0, Step: 0)], Entry: 0));
+        for (var i = 2; i <= 5; i++)
+            selector.Observe(new TraceBeeObservation(TraceId(i), i, false, DateTimeOffset.UtcNow, [new("GET /orders/{id}", 80 + i, false, false, Entry: 0, Step: 0)], Entry: 0));
+        for (var i = 10; i <= 14; i++)
+            selector.Observe(new TraceBeeObservation(TraceId(i), i, false, DateTimeOffset.UtcNow, [new("GET /orders/{id}", 10 + i, false, false, Entry: 1, Step: 0)], Entry: 1));
+
+        var chosen = selector.Select();
+        var ids = chosen.Select(c => c.TraceId).ToHashSet();
+
+        Assert.Contains(TraceId(1), ids);
+        Assert.True(ids.Any(id => id is "00000000000000000000000000000002" or "00000000000000000000000000000003" or "00000000000000000000000000000004" or "00000000000000000000000000000005"),
+            "Scenario 0 should keep its own typical trace.");
+        Assert.True(ids.Any(id => id is "0000000000000000000000000000000a" or "0000000000000000000000000000000b" or "0000000000000000000000000000000c" or "0000000000000000000000000000000d" or "0000000000000000000000000000000e"),
+            "Scenario 1 should keep its own typical trace.");
+    }
+
+    [Fact]
+    public void Typical_multi_step_bee_is_reused_across_steps_without_multiplying_traces()
+    {
+        var opts = Options();
+        opts.TypicalPerEndpoint = 1;
+        var selector = new TraceSelector(opts);
+        for (var i = 1; i <= 5; i++)
+        {
+            selector.Observe(new TraceBeeObservation(TraceId(i), i, false, DateTimeOffset.UtcNow,
+            [
+                new("GET /step1", 10 + i, false, false, Entry: 0, Step: 0),
+                new("GET /step2", 20 + i, false, false, Entry: 0, Step: 1),
+                new("GET /step3", 30 + i, false, false, Entry: 0, Step: 2),
+            ], Entry: 0));
+        }
+
+        var chosen = selector.Select();
+        Assert.Single(chosen);
+        Assert.Contains("typical GET /step1", chosen[0].Reasons);
+        Assert.Contains("typical GET /step2", chosen[0].Reasons);
+        Assert.Contains("typical GET /step3", chosen[0].Reasons);
+    }
 }

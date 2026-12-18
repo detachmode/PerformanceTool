@@ -1,4 +1,4 @@
-<Project Sdk="Aspire.AppHost.Sdk/13.6.5">
+<Project Sdk="Microsoft.NET.Sdk">
 
   <!-- The tracing example as an Aspire app model (brain 0063): Beesharp (src/Beesharp) and examples/tracing/shop-api
        twice (as shop-api and payment-api), all as plain processes, no containers. The end-to-end test
@@ -9,9 +9,13 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <IsPackable>false</IsPackable>
-    <!-- Aspire 13 offers an optional CLI bundle (ASPIRE010); the classic DCP packages are all this test needs. -->
-    <NoWarn>$(NoWarn);ASPIRE010</NoWarn>
+    <IsAspireHost>true</IsAspireHost>
   </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Aspire.Hosting.AppHost" Version="17.0.2" />
+    <PackageReference Include="Aspire.Hosting.Dotnet" Version="17.0.2" />
+  </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="../../src/Beesharp/Beesharp.csproj" />

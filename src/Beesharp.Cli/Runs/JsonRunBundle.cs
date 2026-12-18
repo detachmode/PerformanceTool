@@ -615,10 +615,11 @@ internal sealed class JsonRunBundle : IRunBundle
 
     public HotspotsResultDto GetHotspots(RunsHotspotsOptions options)
     {
-        var query = new HotspotsQuery(options.Endpoint, options.SlowOnly, options.Limit);
+        var scenarioEntries = string.IsNullOrWhiteSpace(options.Scenario) ? null : CallAnalytics.ResolveScenarioEntries(plan, options.Scenario);
+        var query = new HotspotsQuery(options.Endpoint, options.SlowOnly, options.Limit, 5, options.Entry, scenarioEntries, options.Step, options.ByStep, options.Scenario);
         return traceFetches.Count == 0
-            ? TraceAnalytics.BuildHotspots(runId, [], [], traceFetches, query)
-            : TraceAnalytics.BuildHotspots(runId, BuildCallFacts(), traceSpans, traceFetches, query);
+            ? TraceAnalytics.BuildHotspots(runId, [], [], traceFetches, query, e => DuckDbBundleQueries.EntryLabel(plan, e), (e, s) => DuckDbBundleQueries.StepName(steps, e, s))
+            : TraceAnalytics.BuildHotspots(runId, BuildCallFacts(), traceSpans, traceFetches, query, e => DuckDbBundleQueries.EntryLabel(plan, e), (e, s) => DuckDbBundleQueries.StepName(steps, e, s));
     }
 
     private static List<T> ParseArray<T>(JsonElement root, string property)

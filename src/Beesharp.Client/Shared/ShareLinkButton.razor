@@ -1,0 +1,126 @@
+@* Icon-only share button that opens a small menu with "Copy link to clipboard". *@
+@implements IAsyncDisposable
+@inject IJSRuntime JS
+
+<div class="share-wrap" @onkeydown="OnKeyDown">
+    <button type="button"
+            class="btn ghost small icon-toggle @(copied ? "copy-ok" : failed ? "copy-fail" : open ? "on" : "")"
+            aria-label="@Label"
+            aria-haspopup="menu"
+            aria-expanded="@Aria.Bool(open)"
+            title="@Label"
+            @onclick="Toggle">
+        @if (copied)
+        {
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polyline points="20 6 9 17 4 12" />
+            </svg>
+        }
+        else if (failed)
+        {
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
+        }
+        else
+        {
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="18" cy="5" r="3" />
+                <circle cx="6" cy="12" r="3" />
+                <circle cx="18" cy="19" r="3" />
+                <line x1="8.59" y1="13.51" x2="15.42" y2="17.49" />
+                <line x1="15.41" y1="6.51" x2="8.59" y2="10.49" />
+            </svg>
+        }
+    </button>
+
+    @if (open)
+    {
+        <div class="share-backdrop" @onclick="Close"></div>
+        <div class="share-menu" role="menu" aria-label="Share link">
+            <button type="button" role="menuitem" class="share-item @(copied ? "ok" : failed ? "bad" : "")" disabled="@busy" @onclick="CopyAsync">
+                @if (copied)
+                {
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <polyline points="20 6 9 17 4 12" />
+                    </svg>
+                    <span>Copied to clipboard</span>
+                }
+                else if (failed)
+                {
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
+                    <span>Could not copy</span>
+                }
+                else
+                {
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <rect x="9" y="9" width="13" height="13" rx="2" ry="2" />
+                        <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+                    </svg>
+                    <span>Copy link to clipboard</span>
+                }
+            </button>
+        </div>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public Func<string> GetText { get; set; } = default!;
+
+    private bool open, copied, failed, busy;
+    private CancellationTokenSource? resetCts;
+    private IJSObjectReference? module;
+
+    private string Label => copied ? "Copied to clipboard" : failed ? "Could not copy" : "Share link";
+
+    private void Toggle() => open = !open;
+    private void Close() => open = false;
+
+    private void OnKeyDown(KeyboardEventArgs e)
+    {
+        if (e.Key == "Escape") open = false;
+    }
+
+    private async Task CopyAsync()
+    {
+        busy = true;
+        failed = false;
+        var text = GetText.Invoke();
+        busy = false;
+        if (string.IsNullOrEmpty(text)) return;
+
+        var ok = false;
+        try
+        {
+            module ??= await JS.InvokeAsync<IJSObjectReference>("import", "./clipboard.js");
+            ok = await module.InvokeAsync<bool>("copy", text);
+        }
+        catch { ok = false; }
+
+        (copied, failed) = (ok, !ok);
+        resetCts?.Cancel();
+        resetCts?.Dispose();
+        resetCts = new CancellationTokenSource();
+        _ = CloseAndResetAsync(resetCts.Token);
+    }
+
+    private async Task CloseAndResetAsync(CancellationToken ct)
+    {
+        try
+        {
+            await Task.Delay(900, ct);
+            open = false;
+            await InvokeAsync(StateHasChanged);
+            await Task.Delay(900, ct);
+            copied = failed = false;
+            await InvokeAsync(StateHasChanged);
+        }
+        catch (OperationCanceledException) { }
+        catch (ObjectDisposedException) { }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        resetCts?.Cancel();
+        resetCts?.Dispose();
+        if (module is not null) { try { await module.DisposeAsync(); } catch (JSDisconnectedException) { } }
+    }
+}

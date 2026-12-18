@@ -364,4 +364,50 @@ public class TraceAnalyticsTests
         Assert.Empty(allMissing.Endpoints);
         Assert.Contains("None of the selected traces was found", allMissing.Note);
     }
+
+    [Fact]
+    public void Hotspots_separate_scenarios_and_steps_that_share_an_endpoint()
+    {
+        var calls = new List<CallFact>();
+        var spans = new List<TraceSpanDto>();
+        var fetches = new List<TraceFetchDto>();
+        var seq = 0;
+
+        void Add(int entry, int step, double totalMs, double dbMs)
+        {
+            var t = Id32(++seq);
+            var callSpan = Id16(seq * 10);
+            calls.Add(new CallFact(seq, seq, entry, step, 0, seq, 0, totalMs, 200, 0, null, "GET /orders/1", null, "GET /orders/{id}", "GET", "shop", null, TraceId: t, SpanId: callSpan));
+            fetches.Add(Found(t, seq));
+            var srv = Id16(seq * 10 + 1);
+            var db = Id16(seq * 10 + 2);
+            spans.Add(Span(t, srv, callSpan, "shop-api", "GET /orders/{id}", 0, totalMs - 2));
+            spans.Add(Span(t, db, srv, "shop-api", "SELECT orders", 1, dbMs));
+        }
+
+        // Scenario 0 (Checkout): typical 100 ms (db 80 ms), slow 500 ms (db 480 ms)
+        for (var i = 0; i < 8; i++) Add(entry: 0, step: 1, totalMs: 100, dbMs: 80);
+        Add(entry: 0, step: 1, totalMs: 500, dbMs: 480);
+
+        // Scenario 1 (Browse): typical 10 ms (db 5 ms) on the exact same endpoint
+        for (var i = 0; i < 8; i++) Add(entry: 1, step: 0, totalMs: 10, dbMs: 5);
+
+        var result = TraceAnalytics.BuildHotspots(
+            "run", calls, spans, fetches, new HotspotsQuery(),
+            e => e == 0 ? "Checkout" : "Browse",
+            (e, s) => e == 0 ? "Confirm" : "List");
+
+        Assert.Equal(2, result.Endpoints.Count);
+        var checkout = Assert.Single(result.Endpoints, e => e.Entry == 0);
+        Assert.Equal("Checkout", checkout.Scenario);
+        Assert.Equal(1, checkout.Step);
+        Assert.Equal("Confirm", checkout.StepName);
+        Assert.Equal(1, checkout.SlowCallsWithTrace);
+        Assert.Equal(80, checkout.Hotspots[0].BaselineSelfMs!.Value, 1);
+
+        var onlyBrowse = TraceAnalytics.BuildHotspots("run", calls, spans, fetches, new HotspotsQuery(Entry: 1));
+        var browse = Assert.Single(onlyBrowse.Endpoints);
+        Assert.Equal(1, browse.Entry);
+        Assert.Equal(0, browse.SlowCallsWithTrace);
+    }
 }

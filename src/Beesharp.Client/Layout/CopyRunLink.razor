@@ -10,7 +10,7 @@
 }
 else if (!Mode.IsFakeMode && Link() is not null)
 {
-    <CopyButton Title="Copy link" Caption="Copy link" GetText="() => Link() ?? string.Empty" />
+    <ShareLinkButton GetText="() => Link() ?? string.Empty" />
 }
 
 @code {

@@ -62,7 +62,8 @@ beesharp runs logs     <target> [--url <url>] [--bee <n|Bn>] [--entry <n|preflig
 beesharp runs bee      <target> <bee> [--url <url>] [--json]
 beesharp runs compare  <targetA> <targetB> [--url <url>] [--json]
 beesharp runs timeline <target> [--url <url>] [--bucket <seconds>] [--entry <n>] [--scenario <id>] [--json]
-beesharp runs hotspots <target> [--url <url>] [--endpoint <ep>] [--slow] [--limit <n>] [--json]
+beesharp runs hotspots <target> [--url <url>] [--entry <n>] [--scenario <id>] [--step <n>] [--by-step]
+                                [--endpoint <ep>] [--slow] [--limit <n>] [--json]
 beesharp runs trace    <target> <bee|traceId> [--url <url>] [--call <n>] [--max-spans <n>] [--json]
 
 beesharp agent connect    [<url>] [--session <id> --token <token>] [--label <name>] [--readonly] [--json]
@@ -321,6 +322,10 @@ with the most slow traced calls come first.
 
 | Option | Meaning |
 |---|---|
+| `--entry <n>` | Only scenario entry `<n>` (1-based). |
+| `--scenario <id>` | Only entries whose scenario ID or label matches (case-insensitive). |
+| `--step <n>` | Only calls from step `<n>` (1-based). |
+| `--by-step` | Always split endpoints by (scenario entry, step). |
 | `--endpoint <ep>` | Only endpoints containing `<ep>` (case-insensitive). |
 | `--slow` | Only endpoints that have slow calls with a fetched trace. |
 | `--limit <n>` | Show at most `<n>` endpoints (1 to 100, default 10); each shows its top 5 hotspots. |

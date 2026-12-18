@@ -232,19 +232,28 @@ public static class RunEndpoints
                 ct));
         });
         app.MapGet("/api/runs/{runId}/traces", async (string runId, IRunStorage storage, CancellationToken ct) =>
-            Results.Ok((await storage.GetTraceFetchesAsync(runId, ct)).Where(t => t.Status == TraceFetchStatus.Found && t.SpanCount > 0)));
+        {
+            var found = (await storage.GetTraceFetchesAsync(runId, ct))
+                .Where(t => t.Status == TraceFetchStatus.Found && t.SpanCount > 0)
+                .ToList();
+            if (found.Count > 0 && await storage.GetRunAsync(runId, ct) is { } run)
+            {
+                var entryBySeq = new Dictionary<int, int>(run.Bees.Count);
+                foreach (var b in run.Bees) entryBySeq[b.Sequence] = b.Entry;
+                found = found.Select(f => entryBySeq.TryGetValue(f.Sequence, out var e) ? f with { Entry = e } : f).ToList();
+            }
+            return Results.Ok(found);
+        });
 
         app.MapGet("/api/runs/{runId}/traces/{traceId}/spans/{spanId}/percentiles", async (
-            string runId, string traceId, string spanId, IRunStorage storage, CancellationToken ct) =>
+            string runId, string traceId, string spanId, string? scope, IRunStorage storage, CancellationToken ct) =>
         {
             var fetches = await storage.GetTraceFetchesAsync(runId, ct);
             var fetch = fetches.FirstOrDefault(f => f.TraceId == traceId && f.Status == TraceFetchStatus.Found);
             if (fetch is null) return Results.NotFound();
-            var bee = await storage.GetBeeDetailAsync(runId, fetch.Sequence, ct);
-            var calls = bee?.Calls.Any(c => c.SpanId == spanId) == true
-                ? await storage.GetCallFactsAsync(runId, ct) : [];
+            var calls = await storage.GetCallFactsAsync(runId, ct);
             var spans = await storage.GetTraceSpansAsync(runId, null, ct);
-            return TracePercentiles.Build(traceId, spanId, calls, spans, fetches) is { } result
+            return TracePercentiles.Build(traceId, spanId, calls, spans, fetches, scope) is { } result
                 ? Results.Ok(result) : Results.NotFound();
         });
 
@@ -267,18 +276,18 @@ public static class RunEndpoints
                 var view = await storage.GetTraceViewAsync(runId, new TraceViewQuery(key, call, limit), ct);
                 if (view is null) return Results.NotFound();
 
-                // Optional, read-only lookup in a host-provided Jaeger. Only use IDs from recorded bees.
+                // Optional, read-only lookup in a host-provided trace store. Only use IDs from recorded bees.
                 if (lookup == true && !view.Found && call is null && view.Sequence is int seq &&
                     view.TraceId.Length == 32 && view.TraceId.All(Uri.IsHexDigit) &&
-                    services.GetService<JaegerTraceStore>() is { } store &&
+                    (services.GetService<ITraceStore>() ?? services.GetService<JaegerTraceStore>()) is { } store &&
                     await storage.GetRunAsync(runId, ct) is { } run)
                 {
                     var now = DateTimeOffset.UtcNow;
                     var result = await store.GetTraceAsync(view.TraceId, run.StartedUtc.AddMinutes(-10), now.AddMinutes(10), ct);
                     if (result.Outcome != TraceLookupOutcome.Found)
                         return Results.Ok(view with { ReasonText = result.Outcome == TraceLookupOutcome.NotFound
-                            ? "Jaeger has no spans for this bee. Its trace may have expired or been sampled out."
-                            : "Could not read the trace from Jaeger. Try again later." });
+                            ? $"{store.Description} has no spans for this bee. Its trace may have expired or been sampled out."
+                            : $"Could not read the trace from {store.Description}. Try again later." });
                     var bee = await storage.GetBeeDetailAsync(runId, seq, ct);
                     if (bee is null) return Results.NotFound();
                     var record = new TraceFetchDto(view.TraceId, seq, TraceFetchStatus.Found, null, result.Spans.Count, 1, ["on demand"], now);
@@ -294,12 +303,19 @@ public static class RunEndpoints
             string? endpoint,
             bool? slowOnly,
             int? limit,
+            int? entry,
+            string? scenario,
+            int? step,
+            bool? byStep,
             RunManager runs,
             IRunStorage storage,
             CancellationToken ct) =>
         {
             if (runs.IsCurrent(runId)) await storage.FlushAsync(ct);
-            return await storage.GetHotspotsAsync(runId, new HotspotsQuery(endpoint, slowOnly ?? false, Math.Clamp(limit ?? 10, 1, 1000)), ct) is { } result
+            return await storage.GetHotspotsAsync(
+                runId,
+                new HotspotsQuery(endpoint, slowOnly ?? false, Math.Clamp(limit ?? 10, 1, 1000), 5, entry, null, step, byStep ?? false, scenario),
+                ct) is { } result
                 ? Results.Ok(result)
                 : Results.NotFound();
         });

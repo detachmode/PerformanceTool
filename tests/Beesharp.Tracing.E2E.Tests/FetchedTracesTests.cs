@@ -9,8 +9,8 @@ namespace Beesharp.Tracing.E2E.Tests;
 /// <c>GET /api/v3/traces/{id}</c>), the real Beesharp fetches the traces in the background, and the CLI shows them from the running server.
 /// Nothing depends on random behaviour (slow queries, payment failures): a slow query only changes which span is the hotspot, never what is asserted.
 /// </summary>
+[Collection(TracingCollection.Name)]
 public sealed class FetchedTracesTests(TracingStack stack)
-    : IClassFixture<TracingStack>
 {
     private async Task<(int Exit, string Out, string Err)> CliAsync(params string[] args)
     {

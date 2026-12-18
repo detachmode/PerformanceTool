@@ -4,10 +4,15 @@ using Beesharp.Tracing.Host.Scenarios;
 
 var builder = BeesharpApp.CreateBuilder(args);
 
-// The tracing AppHost exposes its local Jaeger query port for interactive inspection.
+// The tracing AppHost exposes Aspire Dashboard (or Jaeger) for on-demand trace inspection.
 if (builder.Configuration["Tracing:TraceUrlTemplate"] is { } template &&
-    Uri.TryCreate(template, UriKind.Absolute, out var traceUrl) && traceUrl.Port == 16687)
-    builder.Services.AddSingleton(_ => new JaegerTraceStore(new(TraceStoreKinds.Jaeger, "http://localhost:16687")));
+    Uri.TryCreate(template, UriKind.Absolute, out var traceUrl))
+{
+    if (traceUrl.Port == 18888)
+        builder.Services.AddSingleton<ITraceStore>(_ => new AspireTraceStore(new(TraceStoreKinds.Aspire, "http://localhost:18888")));
+    else if (traceUrl.Port == 16687)
+        builder.Services.AddSingleton<ITraceStore>(_ => new JaegerTraceStore(new(TraceStoreKinds.Jaeger, "http://localhost:16687")));
+}
 
 var shopApiUrl = builder.Configuration["ShopApiUrl"] ?? "http://localhost:5292";
 

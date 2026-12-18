@@ -375,6 +375,10 @@ internal sealed class RemoteRunClient : IDisposable
         var query = new List<string> { $"limit={options.Limit.ToString(CultureInfo.InvariantCulture)}" };
         if (!string.IsNullOrWhiteSpace(options.Endpoint)) query.Add($"endpoint={Uri.EscapeDataString(options.Endpoint)}");
         if (options.SlowOnly) query.Add("slowOnly=true");
+        if (options.Entry is { } entry) query.Add($"entry={entry.ToString(CultureInfo.InvariantCulture)}");
+        if (!string.IsNullOrWhiteSpace(options.Scenario)) query.Add($"scenario={Uri.EscapeDataString(options.Scenario)}");
+        if (options.Step is { } step) query.Add($"step={step.ToString(CultureInfo.InvariantCulture)}");
+        if (options.ByStep) query.Add("byStep=true");
         var path = $"api/runs/{Uri.EscapeDataString(runId)}/hotspots?{string.Join("&", query)}";
         return await GetJsonAsync<HotspotsResultDto>(path, $"Run '{runId}' was not found on {BaseUrl}.", ct)
             ?? throw new CouldNotRunException($"Run '{runId}' was not found on {BaseUrl}.");

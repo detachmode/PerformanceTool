@@ -2,6 +2,16 @@
 
 All notable changes to Beesharp are documented here.
 
+## v0.3.15 — 2026-12-18
+
+### Scoped trace comparison, hotspots, Aspire trace store and Traces UX
+
+- Scoped trace span comparison (`TracePercentiles`) to the same scenario, step, enclosing call and call-tree path by default, with a **This step / This scenario / Whole run** toggle in the Traces Compare inspector.
+- Added `--entry`, `--scenario`, `--step`, and `--by-step` to `beesharp runs hotspots` and `/api/runs/{runId}/hotspots`, automatically separating endpoints shared across scenarios/steps and normalizing downstream hotspot keys by operation and destination.
+- Updated `TraceSelector` to bucket slowest/typical traces by `(scenario, step, endpoint)` under the existing trace caps while reusing typical multi-step bee traces across steps.
+- Added a **Scenario filter dropdown** and drag-to-resize sidebar handle to `/traces`, and turned **Copy link** into an icon-only share button with a **Copy link to clipboard** menu.
+- Added `AspireTraceStore` (`TraceStore.Kind = aspire`) and switched the local Aspire tracing AppHost to use Aspire Dashboard’s Telemetry API directly without Jaeger/Docker.
+
 ## v0.3.14 — 2026-12-18
 
 ### Shareable run links and scenario results

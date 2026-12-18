@@ -147,7 +147,13 @@ public static class HotspotsText
         {
             sb.AppendLine();
             var threshold = e.SlowThresholdMs is { } t ? $", slow above {RunSummary.Ms(t)}" : "";
-            sb.AppendLine($"{e.Endpoint}: {e.SlowCalls} of {e.TotalCalls} calls slow (typical {RunSummary.Ms(e.TypicalMs)}{threshold})");
+            var ctxParts = new List<string>();
+            if (!string.IsNullOrWhiteSpace(e.Scenario)) ctxParts.Add(e.Scenario);
+            else if (e.Entry is { } entryIdx) ctxParts.Add($"entry {entryIdx + 1}");
+            if (!string.IsNullOrWhiteSpace(e.StepName)) ctxParts.Add(e.StepName);
+            else if (e.Step is { } stepIdx) ctxParts.Add($"step {stepIdx + 1}");
+            var ctx = ctxParts.Count > 0 ? $" [{string.Join(" · ", ctxParts)}]" : "";
+            sb.AppendLine($"{e.Endpoint}{ctx}: {e.SlowCalls} of {e.TotalCalls} calls slow (typical {RunSummary.Ms(e.TypicalMs)}{threshold})");
             sb.AppendLine(e.Basis == "slow"
                 ? $"  {e.SlowCallsWithTrace} slow call(s) with a trace (median {RunSummary.Ms(e.SlowMedianMs)}), {e.TypicalCallsWithTrace} typical call(s) as the baseline"
                 : $"  no slow call with a trace; showing where its {e.TypicalCallsWithTrace} typical call(s) with a trace spend their time");

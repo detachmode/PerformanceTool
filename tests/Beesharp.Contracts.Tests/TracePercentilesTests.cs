@@ -64,4 +64,74 @@ public class TracePercentilesTests
         Assert.True(fallback.FailuresOnly);
         Assert.Equal(2, fallback.Points[0].Example!.Sequence);
     }
+
+    [Fact]
+    public void Direct_call_percentiles_default_to_same_scenario_and_step_and_can_widen()
+    {
+        static CallFact CallIn(int n, int entry, int step, double ms) =>
+            new(n, n, entry, step, 0, 0, 0, ms, 200, 0, null, "GET /orders/1", null, "GET /orders/{id}", "GET", "shop", null,
+                TraceId: $"trace{n}", SpanId: "call");
+
+        var calls = new[]
+        {
+            CallIn(1, entry: 0, step: 0, ms: 10),
+            CallIn(2, entry: 0, step: 0, ms: 20),
+            CallIn(3, entry: 0, step: 1, ms: 100),   // same scenario, different step
+            CallIn(4, entry: 1, step: 0, ms: 500),   // different scenario
+        };
+        var spans = calls.Select(c => new TraceSpanDto(c.TraceId!, "call", null, "beesharp", "GET /orders/{id}", "client", 0, c.DurationMs)).ToList();
+        var fetches = calls.Select(c => Fetch(c.Sequence)).ToList();
+
+        var byStep = TracePercentiles.Build("trace1", "call", calls, spans, fetches)!;
+        Assert.Equal(TraceCompareScopes.Step, byStep.Scope);
+        Assert.Equal(2, byStep.Count);
+        Assert.Equal(20d, byStep.Points.Last().DurationMs);
+
+        var byScenario = TracePercentiles.Build("trace1", "call", calls, spans, fetches, TraceCompareScopes.Scenario)!;
+        Assert.Equal(3, byScenario.Count);
+        Assert.Equal(100d, byScenario.Points.Last().DurationMs);
+
+        var byRun = TracePercentiles.Build("trace1", "call", calls, spans, fetches, TraceCompareScopes.Run)!;
+        Assert.Equal(4, byRun.Count);
+        Assert.Equal(500d, byRun.Points.Last().DurationMs);
+    }
+
+    [Fact]
+    public void Downstream_span_percentiles_isolate_owning_scenario_step_and_call_path()
+    {
+        static CallFact OwnerCall(int n, int entry, int step, string ep) =>
+            new(n, n, entry, step, 0, 0, 0, 100, 200, 0, null, ep, null, ep, "GET", "shop", null,
+                TraceId: $"trace{n}", SpanId: "call");
+
+        var calls = new[]
+        {
+            OwnerCall(1, entry: 0, step: 0, ep: "POST /checkout"),
+            OwnerCall(2, entry: 0, step: 0, ep: "POST /checkout"),
+            OwnerCall(3, entry: 0, step: 1, ep: "POST /checkout"),   // different step
+            OwnerCall(4, entry: 1, step: 0, ep: "POST /checkout"),   // different scenario
+            OwnerCall(5, entry: 0, step: 0, ep: "GET /catalog"),     // different parent call
+        };
+        var spans = new List<TraceSpanDto>
+        {
+            new("trace1", "svc", "call", "db", "SELECT orders", "client", 0, 12),
+            new("trace2", "svc", "call", "db", "SELECT orders", "client", 0, 24),
+            new("trace3", "svc", "call", "db", "SELECT orders", "client", 0, 90),
+            new("trace4", "svc", "call", "db", "SELECT orders", "client", 0, 300),
+            new("trace5", "svc", "call", "db", "SELECT orders", "client", 0, 400),
+        };
+        var fetches = calls.Select(c => Fetch(c.Sequence)).ToList();
+
+        var byStep = TracePercentiles.Build("trace1", "svc", calls, spans, fetches)!;
+        Assert.Equal(2, byStep.Count);
+        Assert.Equal("POST /checkout", byStep.ParentEndpoint);
+        Assert.Equal(24d, byStep.Points.Last().DurationMs);
+
+        var byScenario = TracePercentiles.Build("trace1", "svc", calls, spans, fetches, TraceCompareScopes.Scenario)!;
+        Assert.Equal(3, byScenario.Count);
+        Assert.Equal(90d, byScenario.Points.Last().DurationMs);
+
+        var byRun = TracePercentiles.Build("trace1", "svc", calls, spans, fetches, TraceCompareScopes.Run)!;
+        Assert.Equal(5, byRun.Count);
+        Assert.Equal(400d, byRun.Points.Last().DurationMs);
+    }
 }

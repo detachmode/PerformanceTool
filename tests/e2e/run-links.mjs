@@ -13,7 +13,8 @@ try {
     return page;
   };
   const copy = async page => {
-    await page.getByRole('button', { name: 'Copy link', exact: true }).click();
+    await page.getByRole('button', { name: 'Share link', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Copy link to clipboard', exact: true }).click();
     await page.locator('.top .copy-ok').waitFor();
     return page.evaluate(() => navigator.clipboard.readText());
   };

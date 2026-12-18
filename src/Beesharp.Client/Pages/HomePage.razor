@@ -56,7 +56,7 @@
     }
 }
 
-<div class="page home-page">
+<div class="page home-page @(compare ? "cmp-page" : "")">
     <section class="home-hero" aria-label="Workspace overview">
         <div class="home-hero-text">
             <h1 class="heading-with-ico"><AppIcon Name="@(plans ? "gauge" : compare ? "compare" : "chart")" Size="24" />@title</h1>

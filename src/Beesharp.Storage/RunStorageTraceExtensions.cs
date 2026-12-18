@@ -50,11 +50,25 @@ public static class RunStorageTraceExtensions
     /// <returns>The hotspots, or <see langword="null"/> when the run is unknown.</returns>
     public static async Task<HotspotsResultDto?> GetHotspotsAsync(this IRunStorage storage, string runId, HotspotsQuery query, CancellationToken ct = default)
     {
-        if (await storage.GetRunAsync(runId, ct) is null) return null;
+        var run = await storage.GetRunAsync(runId, ct);
+        if (run is null) return null;
+        var resolvedQuery = query;
+        if (!string.IsNullOrWhiteSpace(query.Scenario) && query.Entries is null)
+            resolvedQuery = query with { Entries = CallAnalytics.ResolveScenarioEntries(run.Plan, query.Scenario) };
+
+        string? ResolveScenario(int entry) =>
+            entry >= 0 && entry < run.Plan.Scenarios.Count
+                ? (string.IsNullOrWhiteSpace(run.Plan.Scenarios[entry].Label) ? run.Plan.Scenarios[entry].ScenarioId : run.Plan.Scenarios[entry].Label)
+                : null;
+        string? ResolveStep(int entry, int step) =>
+            run.Steps is not null && entry >= 0 && entry < run.Steps.Count && step >= 0 && step < run.Steps[entry].Count
+                ? run.Steps[entry][step].Name
+                : null;
+
         var fetches = await storage.GetTraceFetchesAsync(runId, ct);
-        if (fetches.Count == 0) return TraceAnalytics.BuildHotspots(runId, [], [], fetches, query);
+        if (fetches.Count == 0) return TraceAnalytics.BuildHotspots(runId, [], [], fetches, resolvedQuery, ResolveScenario, ResolveStep);
         var spans = await storage.GetTraceSpansAsync(runId, null, ct);
         var calls = await storage.GetCallFactsAsync(runId, ct);
-        return TraceAnalytics.BuildHotspots(runId, calls, spans, fetches, query);
+        return TraceAnalytics.BuildHotspots(runId, calls, spans, fetches, resolvedQuery, ResolveScenario, ResolveStep);
     }
 }
