@@ -54,7 +54,22 @@ function inspect() {
     const columns = getComputedStyle(grid).gridTemplateColumns.split(' ').length;
     if (columns > 4 || (grid.clientWidth >= 1200 && columns !== 4))
       problems.push(`unexpected scenario grid: ${columns} columns at ${grid.clientWidth}px`);
-    for (const item of grid.querySelectorAll('.sc-hitem')) {
+    for (const row of grid.querySelectorAll('.sc-outcomes')) {
+      const cells = [...row.children];
+      const bounds = row.getBoundingClientRect();
+      if (!cells.length || cells.length > 3 || cells.some(cell => /^0(?:\.0)?%/.test(cell.textContent.trim())))
+        problems.push('unexpected empty or zero outcome');
+      const width = bounds.width / cells.length;
+      cells.forEach((cell, i) => {
+        const rect = cell.getBoundingClientRect();
+        if (Math.abs(rect.width - width) > 1 || Math.abs(rect.left - bounds.left - i * width) > 1)
+          problems.push('scenario outcomes do not share the row equally');
+      });
+    }
+    const outcomes = grid.querySelectorAll('.sc-outcomes .sc-big');
+    if (new Set(Array.from(outcomes, item => getComputedStyle(item).fontSize)).size > 1)
+      problems.push('scenario percentages use different font sizes');
+    for (const item of grid.querySelectorAll('.sc-outcomes, .sc-outcomes .sc-big')) {
       if (item.scrollWidth > item.clientWidth + 1) problems.push(`scenario legend overflows: ${item.textContent.trim()}`);
     }
     const panel = document.querySelector('.ed-side.open');

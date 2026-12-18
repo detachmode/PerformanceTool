@@ -298,21 +298,7 @@ label { font-size: .74rem; color: var(--muted); }
 .sc-hbar > i.good { background: var(--good); }
 .sc-hbar > i.warn { background: var(--slow); }
 .sc-hbar > i.bad { background: var(--failed); }
-.sc-hleg { container-type: inline-size; display: flex; flex-wrap: nowrap; align-items: center; justify-content: space-between; gap: .35rem; min-width: 0; font-size: .75rem; font-variant-numeric: tabular-nums; color: var(--text); }
-.sc-hitem { display: inline-flex; align-items: center; gap: .26rem; white-space: nowrap; min-width: 0; }
-.sc-hitem.muted { color: var(--muted); }
-.sc-hitem b { font-weight: 600; }
-.sc-hc { color: var(--muted); }
-@container (max-width: 24rem) {
-    .sc-hitem { display: inline-grid; grid-template-columns: auto auto auto; gap: .1rem .2rem; }
-    .sc-hc { grid-column: 1 / -1; text-align: center; }
-}
-.sc-dot { width: 7px; height: 7px; border-radius: 999px; display: inline-block; flex: none; }
-.sc-dot.good { background: var(--good); }
-.sc-dot.warn { background: var(--slow); }
-.sc-dot.bad { background: var(--failed); }
-.sc-dot.dim { opacity: .35; }
-.sc-hbtn { border: 0; background: transparent; padding: .12rem .32rem; margin: -.12rem -.32rem; border-radius: 6px; font: inherit; color: inherit; cursor: pointer; transition: background-color .14s; }
+.sc-hbtn { border: 0; background: transparent; padding: 0; border-radius: 6px; font-family: inherit; cursor: pointer; transition: background-color .14s; }
 .sc-hbtn.warn:hover { background: rgba(251, 191, 36, 0.14); }
 .sc-hbtn.bad:hover { background: rgba(240, 82, 82, 0.16); }
 .sc-hbtn:active { background: rgba(255, 255, 255, 0.12); }
@@ -2734,6 +2720,11 @@ html.phone .pe-undo-toast { bottom: calc(var(--bot) + .75rem); }
     padding: .8rem .85rem .85rem;
 }
 .pe-surface .sc-big { font-family: inherit; font-size: 1.65rem; letter-spacing: -.03em; }
+.sc-outcomes { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); width: 100%; }
+.sc-outcomes .sc-big { flex-direction: column; align-items: center; gap: .35rem; font-size: 1.4rem; text-align: center; }
+.sc-outcomes .sc-big + .sc-big { border-left: 1px solid var(--border); border-radius: 0; }
+.sc-outcomes small { margin-left: 0; }
+.sc-foot .sc-count.run { margin-left: auto; padding-block: 0; }
 .sc-card.pe-surface .sc-foot { margin-top: -.15rem; font-family: inherit; font-size: .75rem; }
 .sc-card.pe-surface .pe-actions { opacity: .68; }
 .sc-card.pe-surface:hover .pe-actions { opacity: 1; }
